@@ -1,0 +1,38 @@
+# HDFS lives inside the containers: `down` wipes it, scripts/hive_pipeline.sh reloads it.
+# Single node Hadoop (HDFS) + HiveServer2. Everything runs locally and for free.
+#   docker compose -f infra/docker-compose.yml up -d
+#   NameNode UI: http://localhost:9870   HiveServer2 UI: http://localhost:10002
+name: risklens
+
+services:
+  namenode:
+    image: apache/hadoop:3.4.1
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    env_file: ./hadoop/hadoop.env
+    environment:
+      ENSURE_NAMENODE_DIR: /tmp/hadoop-hadoop/dfs/name
+    ports: ["9870:9870"]
+    volumes:
+      - ..:/mnt/risklens:ro
+
+  datanode:
+    image: apache/hadoop:3.4.1
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    env_file: ./hadoop/hadoop.env
+    depends_on: [namenode]
+
+  hiveserver2:
+    image: apache/hive:4.0.1
+    hostname: hiveserver2
+    depends_on: [namenode, datanode]
+    environment:
+      SERVICE_NAME: hiveserver2
+      HIVE_CUSTOM_CONF_DIR: /hive_custom_conf
+      SERVICE_OPTS: "-Xmx3g"
+    ports: ["10000:10000", "10002:10002"]
+    volumes:
+      - ./hive-conf:/hive_custom_conf:ro
+      - ..:/mnt/risklens:ro
+

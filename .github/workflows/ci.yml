@@ -1,0 +1,30 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+
+  hive-pipeline:
+    # Full path on synthetic data: HDFS + Hive in Docker -> features -> models.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - run: python scripts/make_sample_data.py --out data/sample --n 3000
+      - run: docker compose -f infra/docker-compose.yml up -d
+      - run: scripts/hive_pipeline.sh data/sample
+      - run: cat data/features/partition_demo.txt
+      - run: PYTHONPATH=src python -m risklens.train --out /tmp/artifacts --n-boot 50
+      - if: always()
+        run: docker compose -f infra/docker-compose.yml logs --tail 80 hiveserver2

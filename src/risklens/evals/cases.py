@@ -1,0 +1,68 @@
+"""Build the test set: hold-out applicants with their expected answer.
+
+Cases are stratified over scorecard score deciles so every risk band is
+represented. The expected answer is derived from the models, not written by
+hand: risk band, the top reason codes (all must be reported as increasing
+risk), and the SHAP drivers in both directions.
+
+    python -m risklens.evals.cases --n 50 --out eval/cases.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ..service import RiskLens
+
+
+def expected(f: dict, k_reason: int = 3) -> dict:
+    exp_dir = {}
+    for g in f["scorecard_reason_codes"][:k_reason]:
+        exp_dir[g["feature"]] = "increases_risk"
+    for g in f["shap_raises_risk"][:2]:
+        exp_dir.setdefault(g["feature"], "increases_risk")
+    lowers = {g["feature"]: "decreases_risk" for g in f["shap_lowers_risk"]}
+    return {
+        "risk_band": f["risk_band"],
+        "key_factors": [g["feature"] for g in f["scorecard_reason_codes"][:k_reason]],
+        "expected_direction": exp_dir,
+        "mitigating_factors": lowers,
+        "allowed_features": sorted({g["feature"] for g in f["scorecard_reason_codes"]}
+                                   | {g["feature"] for g in f["shap_raises_risk"]}
+                                   | {g["feature"] for g in f["shap_lowers_risk"]}),
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--artifacts", default="artifacts")
+    ap.add_argument("--doc", default="docs/model_documentation.md")
+    ap.add_argument("--n", type=int, default=50)
+    ap.add_argument("--seed", type=int, default=11)
+    ap.add_argument("--out", default="eval/cases.jsonl")
+    a = ap.parse_args()
+    rl = RiskLens(a.artifacts, a.doc)
+    preds = rl.preds.copy()
+    preds["decile"] = pd.qcut(preds["score"].rank(method="first"), 10, labels=False)
+    rng = np.random.default_rng(a.seed)
+    per = int(np.ceil(a.n / 10))
+    ids = []
+    for d in range(10):
+        pool = preds.index[preds.decile == d].to_numpy()
+        ids += list(rng.choice(pool, per, replace=False))
+    ids = ids[: a.n]
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    with open(a.out, "w") as fh:
+        for i, aid in enumerate(ids):
+            f = rl.facts(int(aid))
+            fh.write(json.dumps({"case_id": f"c{i:03d}", "applicant_id": int(aid), "facts": f,
+                                 "expected": expected(f)}) + "\n")
+    print(f"wrote {len(ids)} cases to {a.out}")
+
+
+if __name__ == "__main__":
+    main()

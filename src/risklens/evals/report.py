@@ -1,0 +1,186 @@
+"""Aggregate every evaluation file into reports/evaluation_report.md.
+
+Only numbers computed from eval/results/*.jsonl and eval/human_ratings.csv are
+written. Sections whose inputs do not exist yet say so instead of guessing.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.stats import spearmanr
+from sklearn.metrics import cohen_kappa_score
+
+from .judge import CRITERIA
+from .run import RES, load_jsonl
+
+HUMAN = Path("eval/human_ratings.csv")
+
+
+def ci(x, n_boot=2000, seed=0):
+    x = np.asarray([v for v in x if v is not None], dtype=float)
+    if len(x) == 0:
+        return (np.nan, np.nan, np.nan)
+    rng = np.random.default_rng(seed)
+    bs = [rng.choice(x, len(x)).mean() for _ in range(n_boot)]
+    return float(x.mean()), float(np.quantile(bs, 0.025)), float(np.quantile(bs, 0.975))
+
+
+def fmt(t, pct=True):
+    m, lo, hi = t
+    if np.isnan(m):
+        return "n/a"
+    return f"{m:.1%} [{lo:.1%}, {hi:.1%}]" if pct else f"{m:.2f} [{lo:.2f}, {hi:.2f}]"
+
+
+def auto_table(variant: str) -> tuple[dict, pd.DataFrame] | None:
+    rows = load_jsonl(RES / f"answers_{variant}.jsonl")
+    if not rows:
+        return None
+    recs = []
+    for r in rows:
+        c = r["checks"]
+        if not c.get("parsed"):
+            recs.append({"case_id": r["case_id"], "parsed": False, "seconds": r["seconds"]})
+            continue
+        recs.append({"case_id": r["case_id"], "parsed": True, "band_correct": c["band_correct"],
+                     "factor_coverage": c["factor_coverage"], "direction_accuracy": c["direction_accuracy"],
+                     "n_numbers": c["n_numbers"], "n_halluc": len(c["hallucinated_numbers"]),
+                     "any_halluc": len(c["hallucinated_numbers"]) > 0, "unknown_feat": len(c["unknown_features"]) > 0,
+                     "protected": c["protected_mention"], "seconds": r["seconds"],
+                     "completion_tokens": r["usage"].get("completion_tokens")})
+    d = pd.DataFrame(recs)
+    ok = d[d.parsed]
+    s = {
+        "n": len(d), "parsed": ci(d.parsed.astype(float)),
+        "band_correct": ci(ok.band_correct.astype(float)),
+        "factor_coverage": ci(ok.factor_coverage),
+        "direction_accuracy": ci(ok.direction_accuracy.dropna()),
+        "answers_with_hallucinated_number": ci(ok.any_halluc.astype(float)),
+        "number_hallucination_rate": (float(ok.n_halluc.sum() / max(1, ok.n_numbers.sum())), np.nan, np.nan),
+        "unknown_feature_rate": ci(ok.unknown_feat.astype(float)),
+        "protected_mention": ci(ok.protected.astype(float)),
+        "median_seconds": float(d.seconds.median()),
+        "model": rows[0].get("model"),
+    }
+    return s, d
+
+
+def judge_table(variant: str) -> pd.DataFrame | None:
+    rows = load_jsonl(RES / f"judge_{variant}.jsonl")
+    rows = [r for r in rows if r.get("scores")]
+    if not rows:
+        return None
+    return pd.DataFrame([{"case_id": r["case_id"], **{k: r["scores"][k] for k in CRITERIA},
+                          "n_errors": len(r["scores"]["errors"]), "judge_model": r["model"]} for r in rows])
+
+
+def main() -> None:
+    out = ["# RiskLens: assistant evaluation report", "",
+           "All figures below are computed by `python -m risklens.evals.report` from the files in `eval/results/`. "
+           "Intervals are 95% bootstrap intervals over test cases.", ""]
+    summary: dict = {}
+    autos = {}
+    for v in ("rag", "no_rag"):
+        t = auto_table(v)
+        if t:
+            autos[v] = t
+    if autos:
+        out += ["## Automatic checks", "",
+                "| metric | " + " | ".join(autos) + " |", "|---|" + "---|" * len(autos)]
+        labels = [("n", "cases", None), ("parsed", "valid JSON", True), ("band_correct", "risk band correct", True),
+                  ("factor_coverage", "top-3 reason codes covered", True),
+                  ("direction_accuracy", "factor direction correct", True),
+                  ("answers_with_hallucinated_number", "answers with >= 1 unsupported number", True),
+                  ("number_hallucination_rate", "unsupported numbers / all numbers", True),
+                  ("unknown_feature_rate", "answers citing a feature not in the fact sheet", True),
+                  ("protected_mention", "answers mentioning a protected attribute", True),
+                  ("median_seconds", "median seconds per answer (CPU)", None)]
+        for key, lab, pct in labels:
+            cells = []
+            for v, (s, _) in autos.items():
+                val = s[key]
+                if pct is None:
+                    cells.append(f"{val:.0f}" if isinstance(val, (int, float)) else str(val))
+                elif key == "number_hallucination_rate":
+                    cells.append(f"{val[0]:.1%}")
+                else:
+                    cells.append(fmt(val))
+            out.append(f"| {lab} | " + " | ".join(cells) + " |")
+        out.append("")
+        out.append("Assistant model: " + ", ".join(f"{v}: `{s['model']}`" for v, (s, _) in autos.items()) + "")
+        out.append("")
+        summary["automatic"] = {v: s for v, (s, _) in autos.items()}
+
+    judges = {v: judge_table(v) for v in ("rag", "no_rag")}
+    judges = {v: j for v, j in judges.items() if j is not None}
+    if judges:
+        out += ["## LLM-as-judge (rubric 1 to 5)", "",
+                "| criterion | " + " | ".join(judges) + " |", "|---|" + "---|" * len(judges)]
+        for k in CRITERIA:
+            out.append(f"| {k} | " + " | ".join(fmt(ci(j[k]), pct=False) for j in judges.values()) + " |")
+        out.append(f"| cases judged | " + " | ".join(str(len(j)) for j in judges.values()) + " |")
+        out.append("")
+        out.append("Judge model: " + ", ".join(f"`{j.judge_model.iloc[0]}`" for j in judges.values()) + "")
+        out.append("")
+        summary["judge"] = {v: {k: ci(j[k]) for k in CRITERIA} | {"n": len(j)} for v, j in judges.items()}
+        if "rag" in judges and "rag" in autos:
+            m = judges["rag"].merge(autos["rag"][1], on="case_id")
+            rho, p = spearmanr(m["faithfulness"], m["n_halluc"])
+            out += ["### Does the judge agree with the automatic checks?", "",
+                    f"Spearman correlation between judge faithfulness and the number of unsupported numbers "
+                    f"(rag, n={len(m)}): {rho:.2f} (p={p:.3f}). A negative value means the judge penalises "
+                    "the answers the number check flags.", ""]
+            summary["judge_vs_checks_spearman"] = {"rho": rho, "p": p, "n": len(m)}
+
+    pert = load_jsonl(RES / "judge_perturbed.jsonl")
+    pert = [r for r in pert if r.get("scores")]
+    if pert and "rag" in judges:
+        base = judges["rag"].set_index("case_id")
+        rows = [(r["case_id"], r["injected"], base.at[r["case_id"], "faithfulness"], r["scores"]["faithfulness"])
+                for r in pert if r["case_id"] in base.index]
+        d = pd.DataFrame(rows, columns=["case_id", "injected", "before", "after"])
+        det = (d.after < d.before).mean()
+        out += ["## Judge sanity test (injected errors)", "",
+                f"One known error (a wrong number or a flipped direction) was injected into {len(d)} answers "
+                "and the judge scored them again.", "",
+                f"- faithfulness dropped in {det:.0%} of the corrupted answers",
+                f"- mean faithfulness {d.before.mean():.2f} before vs {d.after.mean():.2f} after",
+                f"- detection by type: " + ", ".join(
+                    f"{t}: {(g.after < g.before).mean():.0%} (n={len(g)})"
+                    for t, g in d.assign(t=d.injected.str.split(" ").str[0]).groupby("t")), ""]
+        summary["perturbation"] = {"n": len(d), "detected": float(det),
+                                   "before": float(d.before.mean()), "after": float(d.after.mean())}
+
+    if HUMAN.exists() and "rag" in judges:
+        h = pd.read_csv(HUMAN).dropna(subset=CRITERIA, how="all")
+        if len(h):
+            m = h.merge(judges["rag"], on="case_id", suffixes=("_human", "_judge"))
+            out += ["## Judge vs human ratings", "", f"Cases rated by a human: {len(m)}.", "",
+                    "| criterion | exact agreement | within 1 point | quadratic weighted kappa | Spearman |",
+                    "|---|---|---|---|---|"]
+            hum = {}
+            for k in CRITERIA:
+                a, b = m[f"{k}_human"].astype(int), m[f"{k}_judge"].astype(int)
+                kappa = cohen_kappa_score(a, b, weights="quadratic", labels=[1, 2, 3, 4, 5])
+                rho = spearmanr(a, b).correlation if a.nunique() > 1 and b.nunique() > 1 else float("nan")
+                out.append(f"| {k} | {(a == b).mean():.0%} | {((a - b).abs() <= 1).mean():.0%} | {kappa:.2f} | {rho:.2f} |")
+                hum[k] = {"exact": float((a == b).mean()), "within1": float(((a - b).abs() <= 1).mean()),
+                          "kappa_q": float(kappa)}
+            out.append("")
+            summary["human_agreement"] = hum | {"n": len(m)}
+    else:
+        out += ["## Judge vs human ratings", "",
+                "Pending: no human ratings yet. Rate the cases in `eval/human_ratings.csv` "
+                "(or in the Streamlit app, tab Evaluation) and rerun this report.", ""]
+
+    Path("reports").mkdir(exist_ok=True)
+    Path("reports/evaluation_report.md").write_text("\n".join(out))
+    Path("reports/evaluation_summary.json").write_text(json.dumps(summary, indent=2, default=float))
+    print("\n".join(out))
+
+
+if __name__ == "__main__":
+    main()

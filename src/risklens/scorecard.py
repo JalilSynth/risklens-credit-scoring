@@ -80,12 +80,14 @@ class Scorecard:
         best = pts.groupby("variable")["points"].max()
         sc = self.score(df)
         labels = {c: self.binnings[c].transform_labels(df[c]) for c in self.selected}
+        woe = {c: {b.label: b.woe for b in self.binnings[c].bins} for c in self.selected}
         res = []
         for i, idx in enumerate(df.index):
             gaps = []
             for c in self.selected:
                 gaps.append({"variable": c, "bin": labels[c].iloc[i], "points": float(sc.at[idx, c]),
-                             "max_points": float(best[c]), "shortfall": float(best[c] - sc.at[idx, c])})
+                             "max_points": float(best[c]), "shortfall": float(best[c] - sc.at[idx, c]),
+                             "woe": float(woe[c].get(labels[c].iloc[i], 0.0))})
             gaps.sort(key=lambda g: -g["shortfall"])
             res.append(gaps[:top])
         return res

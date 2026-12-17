@@ -128,7 +128,10 @@ def main() -> None:
         summary["judge"] = {v: {k: ci(j[k]) for k in CRITERIA} | {"n": len(j)} for v, j in judges.items()}
         if "rag" in judges and "rag" in autos:
             m = judges["rag"].merge(autos["rag"][1], on="case_id")
-            rho, p = spearmanr(m["faithfulness"], m["n_halluc"])
+            if m["faithfulness"].nunique() > 1 and m["n_halluc"].nunique() > 1:
+                rho, p = spearmanr(m["faithfulness"], m["n_halluc"])
+            else:
+                rho, p = float("nan"), float("nan")
             out += ["### Does the judge agree with the automatic checks?", "",
                     f"Spearman correlation between judge faithfulness and the number of unsupported numbers "
                     f"(rag, n={len(m)}): {rho:.2f} (p={p:.3f}). A negative value means the judge penalises "
@@ -174,7 +177,7 @@ def main() -> None:
     else:
         out += ["## Judge vs human ratings", "",
                 "Pending: no human ratings yet. Rate the cases in `eval/human_ratings.csv` "
-                "(or in the Streamlit app, tab Evaluation) and rerun this report.", ""]
+                "(or in the Streamlit app, tab Rate answers) and rerun this report.", ""]
 
     Path("reports").mkdir(exist_ok=True)
     Path("reports/evaluation_report.md").write_text("\n".join(out))

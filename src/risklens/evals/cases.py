@@ -20,12 +20,18 @@ from ..service import RiskLens
 
 
 def expected(f: dict, k_reason: int = 3) -> dict:
+    # Direction ground truth: the scorecard bin's WoE sign; for features only in
+    # SHAP, the SHAP sign. Features where the two models disagree are not judged.
+    sc_dir = {g["feature"]: g["effect_vs_average"] for g in f["scorecard_reason_codes"]}
+    shap_dir = {g["feature"]: "increases_risk" for g in f["shap_raises_risk"]}
+    shap_dir |= {g["feature"]: "decreases_risk" for g in f["shap_lowers_risk"]}
     exp_dir = {}
-    for g in f["scorecard_reason_codes"][:k_reason]:
-        exp_dir[g["feature"]] = "increases_risk"
-    for g in f["shap_raises_risk"][:2]:
-        exp_dir.setdefault(g["feature"], "increases_risk")
-    lowers = {g["feature"]: "decreases_risk" for g in f["shap_lowers_risk"]}
+    for k in set(sc_dir) | set(shap_dir):
+        a, b = sc_dir.get(k), shap_dir.get(k)
+        if a and b and a != b:
+            continue
+        exp_dir[k] = a or b
+    lowers: dict[str, str] = {}
     return {
         "risk_band": f["risk_band"],
         "key_factors": [g["feature"] for g in f["scorecard_reason_codes"][:k_reason]],

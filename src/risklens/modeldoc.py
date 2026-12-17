@@ -27,6 +27,9 @@ Every scorecard characteristic gives points; the total is the score. Higher scor
 A reason code is a characteristic where the applicant got fewer points than the best possible
 attribute of that characteristic. "points_lost" = best attainable points minus the applicant's points.
 The characteristics with the largest points lost are the main reasons for a low score.
+effect_vs_average tells whether the applicant's bin is riskier (WoE < 0, increases_risk) or safer
+(WoE > 0, decreases_risk) than the average applicant. A characteristic can lose points against the best
+bin and still be safer than average.
 
 ## How to read SHAP values
 SHAP values come from the LightGBM challenger and are in log-odds of default.

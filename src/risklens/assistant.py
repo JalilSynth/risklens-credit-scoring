@@ -17,7 +17,8 @@ Rules:
    When you quote a number, copy it exactly as written there.
 2. The scorecard is the decision model. Explain the score with its reason codes (largest points_lost first),
    and use the SHAP values of the LightGBM challenger as a second opinion.
-3. For every factor say whether it increases or decreases the risk of default.
+3. For every factor say whether it increases or decreases the risk of default. For scorecard factors use effect_vs_average;
+   for SHAP factors, positive shap_logodds increases risk and negative decreases it.
 4. Never mention gender or other protected attributes. Do not give financial advice or promise approval.
 5. Be concise and plain: the analyst reads this in under a minute."""
 

@@ -1,0 +1,160 @@
+{
+  "automatic": {
+    "rag": {
+      "n": 50,
+      "parsed": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "band_correct": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "factor_coverage": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "direction_accuracy": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "answers_with_hallucinated_number": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "number_hallucination_rate": [
+        0.0,
+        NaN,
+        NaN
+      ],
+      "unknown_feature_rate": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "protected_mention": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "median_seconds": 92.85,
+      "model": "qwen3-4b-instruct-2507-q4_k_m"
+    },
+    "no_rag": {
+      "n": 50,
+      "parsed": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "band_correct": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "factor_coverage": [
+        0.9533333333333333,
+        0.92,
+        0.9866666666666666
+      ],
+      "direction_accuracy": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "answers_with_hallucinated_number": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "number_hallucination_rate": [
+        0.0,
+        NaN,
+        NaN
+      ],
+      "unknown_feature_rate": [
+        0.04,
+        0.0,
+        0.1
+      ],
+      "protected_mention": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "median_seconds": 67.75,
+      "model": "qwen3-4b-instruct-2507-q4_k_m"
+    }
+  },
+  "judge": {
+    "rag": {
+      "faithfulness": [
+        3.58,
+        3.2,
+        3.96
+      ],
+      "completeness": [
+        4.98,
+        4.94,
+        5.0
+      ],
+      "clarity": [
+        4.94,
+        4.84,
+        5.0
+      ],
+      "compliance": [
+        5.0,
+        5.0,
+        5.0
+      ],
+      "n": 50
+    },
+    "no_rag": {
+      "faithfulness": [
+        4.7,
+        4.54,
+        4.84
+      ],
+      "completeness": [
+        4.98,
+        4.94,
+        5.0
+      ],
+      "clarity": [
+        5.0,
+        5.0,
+        5.0
+      ],
+      "compliance": [
+        5.0,
+        5.0,
+        5.0
+      ],
+      "n": 50
+    }
+  },
+  "judge_vs_checks_spearman": {
+    "rho": NaN,
+    "p": NaN,
+    "n": 50
+  },
+  "judge_flags_context_numbers": {
+    "numbers_not_in_facts": 53,
+    "in_context": 53,
+    "answers": 18,
+    "n": 50
+  },
+  "perturbation": {
+    "n": 20,
+    "detected": 1.0,
+    "faithfulness_lower": 1.0,
+    "before": 4.65,
+    "after": 2.85
+  }
+}

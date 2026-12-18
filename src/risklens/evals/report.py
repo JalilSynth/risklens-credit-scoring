@@ -13,6 +13,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 from sklearn.metrics import cohen_kappa_score
 
+from .checks import allowed_numbers, numbers_with_decimals, supported
 from .judge import CRITERIA
 from .run import RES, load_jsonl
 
@@ -114,7 +115,7 @@ def main() -> None:
         out.append("")
         summary["automatic"] = {v: s for v, (s, _) in autos.items()}
 
-    judges = {v: judge_table(v) for v in ("rag", "no_rag")}
+    judges = {v: judge_table(v) for v in ("rag", "no_rag", "rag_ctx")}
     judges = {v: j for v, j in judges.items() if j is not None}
     if judges:
         out += ["## LLM-as-judge (rubric 1 to 5)", "",
@@ -125,6 +126,9 @@ def main() -> None:
         out.append("")
         out.append("Judge model: " + ", ".join(f"`{j.judge_model.iloc[0]}`" for j in judges.values()) + "")
         out.append("")
+        if "rag_ctx" in judges:
+            out += ["`rag_ctx` re-judges the same RAG answers with the retrieved documentation added to the judge's "
+                    "input (`run judge --with-context`); `rag` and `no_rag` give the judge the fact sheet only.", ""]
         summary["judge"] = {v: {k: ci(j[k]) for k in CRITERIA} | {"n": len(j)} for v, j in judges.items()}
         if "rag" in judges and "rag" in autos:
             m = judges["rag"].merge(autos["rag"][1], on="case_id")
@@ -132,11 +136,46 @@ def main() -> None:
                 rho, p = spearmanr(m["faithfulness"], m["n_halluc"])
             else:
                 rho, p = float("nan"), float("nan")
-            out += ["### Does the judge agree with the automatic checks?", "",
-                    f"Spearman correlation between judge faithfulness and the number of unsupported numbers "
-                    f"(rag, n={len(m)}): {rho:.2f} (p={p:.3f}). A negative value means the judge penalises "
-                    "the answers the number check flags.", ""]
+            if np.isnan(rho):
+                txt = (f"Spearman correlation between judge faithfulness and the number of unsupported numbers "
+                       f"(rag, n={len(m)}): not defined, because the number check found {int(m['n_halluc'].sum())} "
+                       "unsupported numbers in total, so one of the two series is constant.")
+            else:
+                txt = (f"Spearman correlation between judge faithfulness and the number of unsupported numbers "
+                       f"(rag, n={len(m)}): {rho:.2f} (p={p:.3f}). A negative value means the judge penalises "
+                       "the answers the number check flags.")
+            out += ["### Does the judge agree with the automatic checks?", "", txt, ""]
             summary["judge_vs_checks_spearman"] = {"rho": rho, "p": p, "n": len(m)}
+
+    # The judge sees the fact sheet only, not the retrieved documentation. Count the
+    # numbers it calls unsupported that are in fact in the context the assistant was given.
+    jr = load_jsonl(RES / "judge_rag.jsonl")
+    if jr:
+        ans = {r["case_id"]: r for r in load_jsonl(RES / "answers_rag.jsonl")}
+        facts = {c["case_id"]: c["facts"] for c in load_jsonl(Path("eval/cases.jsonl"))}
+        n_flag = n_ctx = cases_ctx = 0
+        for r in jr:
+            a = ans.get(r["case_id"])
+            if not a or not r.get("scores"):
+                continue
+            fact_nums = allowed_numbers(facts[r["case_id"]])
+            ctx_nums = allowed_numbers({}, a.get("context_text", ""))
+            hit = False
+            for e in r["scores"].get("errors", []):
+                for x, nd in numbers_with_decimals(e):
+                    if supported(x, fact_nums, nd):
+                        continue
+                    n_flag += 1
+                    if supported(x, ctx_nums, nd):
+                        n_ctx += 1
+                        hit = True
+            cases_ctx += hit
+        out += ["### Judge blind spot: numbers from the documentation", "",
+                f"The judge sees the fact sheet but not the retrieved documentation. Of the {n_flag} numbers in its "
+                f"error notes that are not in the fact sheet, {n_ctx} appear in the documentation the assistant "
+                f"retrieved ({cases_ctx} of {len(jr)} answers), so those are judge false positives, not hallucinations.", ""]
+        summary["judge_flags_context_numbers"] = {"numbers_not_in_facts": n_flag, "in_context": n_ctx,
+                                                  "answers": cases_ctx, "n": len(jr)}
 
     pert = [r for r in load_jsonl(RES / "judge_perturbed.jsonl") if r.get("scores")]
     if pert and "rag" in judges:

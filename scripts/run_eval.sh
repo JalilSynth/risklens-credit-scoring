@@ -15,6 +15,7 @@ serve judge
 python3 -m risklens.evals.run judge --variant rag
 python3 -m risklens.evals.run perturb --n-perturb "$N_PERTURB"
 python3 -m risklens.evals.run judge --variant no_rag
+python3 -m risklens.evals.run judge --variant rag --with-context   # judge also sees the retrieved docs
 [[ $MANAGE == 1 ]] && scripts/serve_llms.sh stop
 python3 -m risklens.evals.human --n 20
 python3 -m risklens.evals.report

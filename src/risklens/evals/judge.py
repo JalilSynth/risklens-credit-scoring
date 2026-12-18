@@ -39,9 +39,18 @@ SCHEMA = {
 CRITERIA = ["faithfulness", "completeness", "clarity", "compliance"]
 
 
-def judge(facts: dict, answer: dict, llm: LLM) -> dict:
-    msg = [{"role": "system", "content": RUBRIC},
-           {"role": "user", "content": "FACT SHEET:\n" + json.dumps(facts, separators=(",", ":"))
+CONTEXT_NOTE = """
+The assistant was also given DOCUMENTATION EXCERPTS (model documentation retrieved for this applicant).
+A number or statement that appears in the fact sheet OR in those excerpts is supported; only flag what
+appears in neither, or what contradicts them."""
+
+
+def judge(facts: dict, answer: dict, llm: LLM, context: str | None = None) -> dict:
+    """Score one answer. With `context`, the judge also sees the retrieved documentation."""
+    system = RUBRIC + (CONTEXT_NOTE if context else "")
+    docs = "\n\nDOCUMENTATION EXCERPTS:\n" + context if context else ""
+    msg = [{"role": "system", "content": system},
+           {"role": "user", "content": "FACT SHEET:\n" + json.dumps(facts, separators=(",", ":")) + docs
             + "\n\nANSWER TO AUDIT:\n" + json.dumps(answer, indent=1)
             + "\n\nReturn JSON: errors (list), then the four integer scores."}]
     out, raw = llm.chat_json(msg, SCHEMA, max_tokens=500)

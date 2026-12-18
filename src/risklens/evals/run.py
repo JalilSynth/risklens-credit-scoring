@@ -57,17 +57,17 @@ def generate(cases: list[dict], variant: str, doc: str, limit: int | None) -> No
                                                               if k in ("band_correct", "factor_coverage", "hallucinated_numbers")}), flush=True)
 
 
-def run_judge(cases: list[dict], variant: str, limit: int | None) -> None:
+def run_judge(cases: list[dict], variant: str, limit: int | None, with_context: bool = False) -> None:
     src = RES / f"answers_{variant}.jsonl"
-    out = RES / f"judge_{variant}.jsonl"
+    out = RES / f"judge_{variant}{'_ctx' if with_context else ''}.jsonl"
     seen = done_ids(out)
     facts = {c["case_id"]: c["facts"] for c in cases}
     llm = judge_llm()
     todo = [r for r in load_jsonl(src) if r["case_id"] not in seen and r["answer"]][:limit]
     for r in todo:
-        j = judge(facts[r["case_id"]], r["answer"], llm)
+        j = judge(facts[r["case_id"]], r["answer"], llm, r.get("context_text") if with_context else None)
         with open(out, "a") as fh:
-            fh.write(json.dumps({"case_id": r["case_id"], "variant": variant, **j}) + "\n")
+            fh.write(json.dumps({"case_id": r["case_id"], "variant": variant + ("_ctx" if with_context else ""), **j}) + "\n")
         print(r["case_id"], j["seconds"], "s", j["scores"], flush=True)
 
 
@@ -127,13 +127,14 @@ def main() -> None:
     ap.add_argument("--doc", default="docs/model_documentation.md")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--n-perturb", type=int, default=20)
+    ap.add_argument("--with-context", action="store_true", help="judge also sees the retrieved documentation")
     a = ap.parse_args()
     RES.mkdir(parents=True, exist_ok=True)
     cases = load_jsonl(Path(a.cases))
     if a.step == "generate":
         generate(cases, a.variant, a.doc, a.limit)
     elif a.step == "judge":
-        run_judge(cases, a.variant, a.limit)
+        run_judge(cases, a.variant, a.limit, a.with_context)
     else:
         perturb(cases, a.variant, a.n_perturb)
 

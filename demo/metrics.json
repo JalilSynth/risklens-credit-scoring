@@ -1,0 +1,77 @@
+{
+  "scorecard": {
+    "auc": 0.7455568427826162,
+    "gini": 0.4911136855652325,
+    "ks": 0.3710747335809818,
+    "ci95": {
+      "auc": [
+        0.7394766752256318,
+        0.7509169007252676
+      ],
+      "gini": [
+        0.47895335045126364,
+        0.5018338014505352
+      ],
+      "ks": [
+        0.3618595131007607,
+        0.3826923120332483
+      ]
+    }
+  },
+  "lightgbm": {
+    "auc": 0.7771199341604658,
+    "gini": 0.5542398683209315,
+    "ks": 0.4188019238095272,
+    "ci95": {
+      "auc": [
+        0.7718378250748424,
+        0.7825299368528329
+      ],
+      "gini": [
+        0.5436756501496849,
+        0.5650598737056658
+      ],
+      "ks": [
+        0.4072217522762937,
+        0.43032839234481124
+      ]
+    }
+  },
+  "lgbm_minus_scorecard_auc": {
+    "diff": 0.03156309137784952,
+    "lo": 0.028565742345374102,
+    "hi": 0.03467136682150489
+  },
+  "scorecard_train": {
+    "auc": 0.7488617753841872,
+    "gini": 0.4977235507683744,
+    "ks": 0.37282533114232363
+  },
+  "data": {
+    "n_train": 215257,
+    "n_test": 92254,
+    "bad_rate_train": 0.08072675917624049,
+    "bad_rate_test": 0.08073362672621241,
+    "features_csv": "data/features/applicant_features.csv",
+    "scorecard_fit_seconds": 5.2,
+    "lgbm_fit_seconds": 30.6,
+    "lgbm_best_iteration": 1540
+  },
+  "scorecard_variables": [
+    "ext_mean",
+    "ext_source_3",
+    "ext_source_1",
+    "employment_years",
+    "bur_years_since_last_loan",
+    "inst_dpd_last20",
+    "inst_max_days_late_12m",
+    "bur_history_years",
+    "occupation_type",
+    "credit_to_goods",
+    "prev_refusal_rate",
+    "prev_years_since_refusal",
+    "bureau_utilization",
+    "name_income_type",
+    "name_education_type"
+  ]
+}

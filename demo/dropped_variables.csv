@@ -1,0 +1,46 @@
+variable,reason
+amt_req_credit_bureau_year,IV 0.018 < 0.02
+bur_n_loans,IV 0.014 < 0.02
+contract_type,IV 0.014 < 0.02
+prev_years_since_last_app,IV 0.014 < 0.02
+def_30_cnt_social_circle,IV 0.013 < 0.02
+prev_n_approved,IV 0.013 < 0.02
+bur_overdue_amount,IV 0.012 < 0.02
+bur_max_days_overdue_now,IV 0.012 < 0.02
+inst_paid_ratio,IV 0.012 < 0.02
+name_housing_type,IV 0.011 < 0.02
+amt_income_total,IV 0.011 < 0.02
+prev_n_apps,IV 0.010 < 0.02
+bb_worst_dpd_bucket_ever,IV 0.008 < 0.02
+flag_own_car,IV 0.008 < 0.02
+bur_active_overdue_ratio,IV 0.007 < 0.02
+amt_annuity,IV 0.007 < 0.02
+annuity_to_income,IV 0.007 < 0.02
+total_debt_to_income,IV 0.005 < 0.02
+cnt_children,IV 0.004 < 0.02
+credit_to_income,IV 0.003 < 0.02
+flag_own_realty,IV 0.001 < 0.02
+bb_worst_dpd_bucket_12m,IV 0.000 < 0.02
+bb_share_months_late_12m,IV 0.000 < 0.02
+ext_23_prod,|corr| > 0.7 with ext_mean
+ext_min,|corr| > 0.7 with ext_mean
+ext_source_2,|corr| > 0.7 with ext_mean
+employed_share_of_life,|corr| > 0.7 with employment_years
+inst_share_late,|corr| > 0.7 with inst_dpd_last20
+inst_mean_days_late,|corr| > 0.7 with inst_dpd_last20
+region_rating_client_w_city,beyond top 15 by IV
+phone_age_years,beyond top 15 by IV
+region_rating_client,beyond top 15 by IV
+credit_to_annuity,beyond top 15 by IV
+id_age_years,beyond top 15 by IV
+inst_days_early_last20,beyond top 15 by IV
+prev_repay_ratio,beyond top 15 by IV
+prev_app_to_credit,beyond top 15 by IV
+inst_underpay_last20,beyond top 15 by IV
+bur_n_active,beyond top 15 by IV
+registration_years,beyond top 15 by IV
+amt_credit,beyond top 15 by IV
+bur_active_years_to_end,beyond top 15 by IV
+name_family_status,beyond top 15 by IV
+own_car_age,beyond top 15 by IV
+age_years,positive coefficient after multivariate fit

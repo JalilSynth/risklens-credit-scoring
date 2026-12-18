@@ -70,13 +70,13 @@ with tab_app:
         sh = pd.DataFrame(f["shap_raises_risk"] + f["shap_lowers_risk"])
         if len(sh):
             sh["effect"] = sh.shap_logodds.map(lambda v: "raises risk" if v > 0 else "lowers risk")
-            chart = alt.Chart(sh).mark_bar(cornerRadiusEnd=4, size=14).encode(
+            chart = alt.Chart(sh).mark_bar(cornerRadiusEnd=4, size=16).encode(
                 x=alt.X("shap_logodds:Q", title="SHAP, log-odds of default"),
                 y=alt.Y("feature:N", sort="-x", title=None),
                 color=alt.Color("effect:N", scale=alt.Scale(domain=["raises risk", "lowers risk"], range=[RAISE, LOWER]),
                                 legend=alt.Legend(orient="top", title=None)),
                 tooltip=["feature", "description", "applicant_value", "shap_logodds"],
-            ).properties(height=220)
+            ).properties(height=alt.Step(28))
             st.altair_chart(chart, width="stretch")
 
     st.subheader("Explanation")
@@ -126,15 +126,15 @@ with tab_model:
         st.subheader("Default rate by score decile")
         dec = pd.read_csv(BASE / "deciles_scorecard.csv")
         st.altair_chart(alt.Chart(dec).mark_bar(cornerRadiusEnd=4, color=LOWER, size=22).encode(
-            x=alt.X("decile:O", title="decile (1 = riskiest)"), y=alt.Y("bad_rate:Q", title="default rate", axis=alt.Axis(format="%")),
+            x=alt.X("decile:O", title="decile (1 = riskiest)", axis=alt.Axis(labelAngle=0)), y=alt.Y("bad_rate:Q", title="default rate", axis=alt.Axis(format="%")),
             tooltip=["decile", "n", alt.Tooltip("bad_rate:Q", format=".1%"), "min_score", "max_score"]).properties(height=260),
             width="stretch")
     with b:
-        st.subheader("Information Value")
-        iv = pd.read_csv(BASE / "iv_table.csv").head(20)
-        st.altair_chart(alt.Chart(iv).mark_bar(cornerRadiusEnd=4, color=LOWER, size=10).encode(
+        st.subheader("Information value, top 15")
+        iv = pd.read_csv(BASE / "iv_table.csv").head(15)
+        st.altair_chart(alt.Chart(iv).mark_bar(cornerRadiusEnd=4, color=LOWER, size=12).encode(
             x=alt.X("iv:Q", title="IV"), y=alt.Y("variable:N", sort="-x", title=None),
-            tooltip=["variable", alt.Tooltip("iv:Q", format=".3f"), "strength", "n_bins"]).properties(height=360),
+            tooltip=["variable", alt.Tooltip("iv:Q", format=".3f"), "strength", "n_bins"]).properties(height=alt.Step(20)),
             width="stretch")
     st.subheader("Scorecard points")
     st.dataframe(pd.read_csv(BASE / "points_table.csv").round(3), hide_index=True, width="stretch", height=300)

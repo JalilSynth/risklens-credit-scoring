@@ -176,6 +176,18 @@ def main() -> None:
         out.append("")
         summary["attribution"] = {v: {k: a[k] for k in ("answers", "answers_with_misattributed", "misattributed_numbers")}
                                   for v, a in att.items()}
+        if "rag" in att and "rag_ctx" in judges:
+            rs = [r for r in load_jsonl(RES / "answers_rag.jsonl") if r["answer"]]
+            bad = {r["case_id"] for r in rs if misattributed_numbers(r["answer"], facts_by[r["case_id"]], sections)}
+            jc = judges["rag_ctx"].set_index("case_id").faithfulness
+            jb, jg = jc[jc.index.isin(bad)], jc[~jc.index.isin(bad)]
+            if len(jb) and len(jg):
+                out += [f"The judge that sees the retrieved documentation agrees: it scores faithfulness below 5 on "
+                        f"{(jb < 5).sum()} of the {len(jb)} answers with a misattributed number (mean {jb.mean():.2f}) "
+                        f"and on {(jg < 5).sum()} of the other {len(jg)} (mean {jg.mean():.2f}).", ""]
+                summary["attribution"]["rag_ctx_judge"] = {"flagged_misattributed": int((jb < 5).sum()), "n_misattributed": len(jb),
+                    "mean_misattributed": float(jb.mean()), "flagged_other": int((jg < 5).sum()), "n_other": len(jg),
+                    "mean_other": float(jg.mean())}
 
     # The judge sees the fact sheet only, not the retrieved documentation. Count the
     # numbers it calls unsupported that are in fact in the context the assistant was given.

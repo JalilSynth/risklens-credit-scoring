@@ -137,12 +137,55 @@
         5.0
       ],
       "n": 50
+    },
+    "rag_ctx": {
+      "faithfulness": [
+        4.5,
+        4.3,
+        4.7
+      ],
+      "completeness": [
+        5.0,
+        5.0,
+        5.0
+      ],
+      "clarity": [
+        4.98,
+        4.94,
+        5.0
+      ],
+      "compliance": [
+        5.0,
+        5.0,
+        5.0
+      ],
+      "n": 50
     }
   },
   "judge_vs_checks_spearman": {
     "rho": NaN,
     "p": NaN,
     "n": 50
+  },
+  "attribution": {
+    "rag": {
+      "answers": 50,
+      "answers_with_misattributed": 10,
+      "misattributed_numbers": 12
+    },
+    "no_rag": {
+      "answers": 50,
+      "answers_with_misattributed": 2,
+      "misattributed_numbers": 3
+    },
+    "rag_ctx_judge": {
+      "flagged_misattributed": 9,
+      "n_misattributed": 10,
+      "mean_misattributed": 3.5,
+      "flagged_other": 9,
+      "n_other": 40,
+      "mean_other": 4.75
+    }
   },
   "judge_flags_context_numbers": {
     "numbers_not_in_facts": 53,

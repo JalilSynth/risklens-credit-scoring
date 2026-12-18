@@ -201,7 +201,7 @@ SETUP,
 RES = ROOT / "eval/results"
 cases = load_jsonl(ROOT / "eval/cases.jsonl")
 ans = {v: load_jsonl(RES / f"answers_{v}.jsonl") for v in ("rag", "no_rag")}
-jud = {v: load_jsonl(RES / f"judge_{v}.jsonl") for v in ("rag", "no_rag")}
+jud = {v: load_jsonl(RES / f"judge_{v}.jsonl") for v in ("rag", "no_rag", "rag_ctx")}
 print(len(cases), "cases;", {v: len(a) for v, a in ans.items()}, "answers;", {v: len(j) for v, j in jud.items()}, "judged")
 pd.Series([c["expected"]["risk_band"] for c in cases]).value_counts()""",
 """md:## Automatic checks""",
@@ -237,6 +237,24 @@ pd.DataFrame({v: t[crit].mean() for v, t in J.items()}).round(2)""",
     axes[0].legend(frameon=False); fig.suptitle("Judge scores (1-5), 50 cases", color=FG); fig.tight_layout()""",
 """md:Errors the judge listed, most common first (its own wording):""",
 """pd.Series([e for r in jud.get("rag", []) for e in r.get("scores", {}).get("errors", [])]).value_counts().head(15)""",
+"""md:## Numbers quoted for the wrong feature
+
+The plain number check accepts a number if it appears anywhere in the fact sheet or the retrieved text.
+The attribution check is stricter: a number in factor F's evidence must be one of F's own figures.
+`rag_ctx` is the same judge given the retrieved documentation too.""",
+"""from risklens.evals.checks import misattributed_numbers
+from risklens.modeldoc import chunks
+sections = {c["title"].replace("Characteristic ", "", 1): c["text"]
+            for c in chunks((ROOT / "docs/model_documentation.md").read_text()) if c["title"].startswith("Characteristic ")}
+facts = {c["case_id"]: c["facts"] for c in cases}
+mis = pd.DataFrame([m | {"case_id": r["case_id"], "variant": v} for v in ans for r in ans[v]
+                    for m in misattributed_numbers(r["answer"], facts[r["case_id"]], sections)])
+if "rag_ctx" in J and len(mis):
+    bad = set(mis[mis.variant == "rag"].case_id)
+    jc = J["rag_ctx"].set_index("case_id").faithfulness
+    print(f"judge with docs, faithfulness: {jc[jc.index.isin(bad)].mean():.2f} on {len(bad)} misattributed answers "
+          f"vs {jc[~jc.index.isin(bad)].mean():.2f} on the rest")
+mis""",
 """md:## Can the judge catch a planted error?""",
 """pert = pd.DataFrame([{"case_id": r["case_id"], "injected": r["injected"].split(" ")[0],
     "after": r["scores"]["faithfulness"], "err_after": len(r["scores"]["errors"])}

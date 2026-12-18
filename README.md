@@ -12,6 +12,11 @@ models, no paid API.
 
 ![architecture](docs/architecture.png)
 
+**Demo video** (80 s, silent walkthrough of the Streamlit app): [docs/demo.mp4](docs/demo.mp4).
+Notebooks: [Hive and features](notebooks/01_hive_features.ipynb),
+[scorecard vs LightGBM](notebooks/02_scorecard_vs_lightgbm.ipynb),
+[assistant evaluation](notebooks/03_assistant_evaluation.ipynb).
+
 ## What it shows
 
 | Area | What is in the repo |
@@ -20,7 +25,7 @@ models, no paid API.
 | Credit risk | **WoE/IV scorecard**: monotonic binning written from scratch, IV and correlation filters, unpenalized logistic regression with a sign check, **PDO points scaling** and **reason codes**. **LightGBM** challenger. **AUC, Gini, KS** with bootstrap intervals and a paired AUC test. |
 | SAS | `sas/risklens_scorecard.sas` replicates the logistic step, hold-out AUC and KS in SAS OnDemand for Academics on the same WoE data. |
 | LLM | An assistant that explains a score from a **fact sheet** (reason codes + SHAP) and **hybrid RAG** (BM25 + EmbeddingGemma) over the model documentation. Qwen3 4B served with llama.cpp, JSON output. |
-| LLM evaluation | 50 test cases with expected answers, **automatic faithfulness checks** (band, reason-code coverage, direction, unsupported numbers, protected attributes), **LLM-as-judge** (Gemma 4 12B, written rubric), a **judge sanity test with injected errors**, a RAG ablation and a **human rating** sheet with agreement metrics. |
+| LLM evaluation | 50 test cases with expected answers, **automatic faithfulness checks** (band, reason-code coverage, direction, unsupported numbers, numbers quoted for the wrong feature, protected attributes), **LLM-as-judge** (Gemma 4 12B, written rubric), a **judge sanity test with injected errors**, a measured judge blind spot, a RAG ablation and a **human rating** sheet with agreement metrics. |
 | Demo | Streamlit app: score, reason codes, SHAP, explanation, evaluation panel and a rating tab. |
 
 ## Results
@@ -40,6 +45,28 @@ LightGBM gains +0.032 AUC over the scorecard (paired bootstrap 95% CI +0.029 to 
 ![ROC and deciles](docs/models.png)
 
 Strongest characteristics by Information Value: `ext_mean` 0.619, `ext_23_prod` 0.494, `ext_min` 0.472, `ext_source_3` 0.336, `ext_source_2` 0.317, `ext_source_1` 0.147, `employment_years` 0.111, `employed_share_of_life` 0.087.
+
+### Assistant evaluation (50 hold-out applicants, stratified by score decile)
+
+Assistant: Qwen3-4B-Instruct (Q4_K_M, llama.cpp on 4 CPU cores). Judge: Gemma 4 12B QAT, another model family. Expected answers are derived from the models, not written by hand.
+
+| | with RAG | without RAG |
+|---|---|---|
+| valid JSON | 100% | 100% |
+| risk band correct | 100% | 100% |
+| top-3 reason codes covered | 100% | 95% |
+| factor direction correct | 100% | 100% |
+| answers with an unsupported number | 0% | 0% |
+| answers naming a feature not in the fact sheet | 0% | 4% |
+| answers quoting a real number for the wrong feature | 10 of 50 | 2 of 50 |
+| judge faithfulness, 1-5 | 3.58 (4.50 when the judge also sees the retrieved documentation) | 4.70 |
+
+- **The judge is tested too.** One known error was planted in 20 answers; the judge caught 100% of them (mean faithfulness 4.65 to 2.85).
+- **And its blind spot is measured.** Given only the fact sheet, the judge flagged 53 numbers as unsupported in 18 of 50 RAG answers; all 53 were in the documentation the assistant retrieved. That is why RAG looks less faithful to a judge that cannot see the retrieved text.
+- **What RAG costs.** RAG brings bin default rates into the answers, and some are quoted for the wrong bin or feature (for example 10.3% for an education bin whose rate is 9.0%). The plain number check misses these because the figure exists somewhere in the retrieved text; the attribution check ties each number to its own feature and catches them.
+- Human ratings: `eval/human_ratings.csv` (20 cases) feeds the judge vs human agreement table.
+
+Every number with its 95% interval: [reports/evaluation_report.md](reports/evaluation_report.md).
 
 ### Hive pipeline
 

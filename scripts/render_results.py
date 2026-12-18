@@ -51,8 +51,46 @@ def main() -> None:
     ]
     rep = ROOT / "reports" / "evaluation_summary.json"
     if rep.exists():
-        out += ["### Assistant evaluation", "",
-                "See [reports/evaluation_report.md](reports/evaluation_report.md) for every metric with its interval.", ""]
+        e = json.loads(rep.read_text().replace("NaN", "null"))
+        a, j = e.get("automatic", {}), e.get("judge", {})
+        pct = lambda t: f"{t[0]:.0%}"
+        out += ["### Assistant evaluation (50 hold-out applicants, stratified by score decile)", "",
+                "Assistant: Qwen3-4B-Instruct (Q4_K_M, llama.cpp on 4 CPU cores). Judge: Gemma 4 12B QAT, another "
+                "model family. Expected answers are derived from the models, not written by hand.", "",
+                "| | with RAG | without RAG |", "|---|---|---|"]
+        rows = [("valid JSON", "parsed"), ("risk band correct", "band_correct"),
+                ("top-3 reason codes covered", "factor_coverage"), ("factor direction correct", "direction_accuracy"),
+                ("answers with an unsupported number", "answers_with_hallucinated_number"),
+                ("answers naming a feature not in the fact sheet", "unknown_feature_rate")]
+        for name, k in rows:
+            if "rag" in a and "no_rag" in a:
+                out.append(f"| {name} | {pct(a['rag'][k])} | {pct(a['no_rag'][k])} |")
+        if "attribution" in e and {"rag", "no_rag"} <= set(e["attribution"]):
+            at = e["attribution"]
+            out.append(f"| answers quoting a real number for the wrong feature | {at['rag']['answers_with_misattributed']} of "
+                       f"{at['rag']['answers']} | {at['no_rag']['answers_with_misattributed']} of {at['no_rag']['answers']} |")
+        if "rag" in j and "no_rag" in j:
+            f = lambda v: f"{j[v]['faithfulness'][0]:.2f}"
+            ctx = f" ({f('rag_ctx')} when the judge also sees the retrieved documentation)" if "rag_ctx" in j else ""
+            out.append(f"| judge faithfulness, 1-5 | {f('rag')}{ctx} | {f('no_rag')} |")
+        out.append("")
+        if "perturbation" in e:
+            pt = e["perturbation"]
+            out.append(f"- **The judge is tested too.** One known error was planted in {pt['n']} answers; the judge "
+                       f"caught {pt['detected']:.0%} of them (mean faithfulness {pt['before']:.2f} to {pt['after']:.2f}).")
+        if "judge_flags_context_numbers" in e:
+            b = e["judge_flags_context_numbers"]
+            out.append(f"- **And its blind spot is measured.** Given only the fact sheet, the judge flagged "
+                       f"{b['numbers_not_in_facts']} numbers as unsupported in {b['answers']} of {b['n']} RAG answers; "
+                       f"all {b['in_context']} were in the documentation the assistant retrieved. That is why RAG "
+                       "looks less faithful to a judge that cannot see the retrieved text.")
+        if "attribution" in e:
+            out.append("- **What RAG costs.** RAG brings bin default rates into the answers, and some are quoted for the "
+                       "wrong bin or feature (for example 10.3% for an education bin whose rate is 9.0%). The plain number "
+                       "check misses these because the figure exists somewhere in the retrieved text; the attribution "
+                       "check ties each number to its own feature and catches them.")
+        out += ["- Human ratings: `eval/human_ratings.csv` (20 cases) feeds the judge vs human agreement table.", "",
+                "Every number with its 95% interval: [reports/evaluation_report.md](reports/evaluation_report.md).", ""]
     hive = ROOT / "reports" / "hive_run.md"
     if hive.exists():
         out += ["### Hive pipeline", "", hive.read_text().strip(), ""]

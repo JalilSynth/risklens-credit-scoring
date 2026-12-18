@@ -125,3 +125,29 @@ if __name__ == "__main__":  # tiny smoke test
                 f, {"risk_band": "low", "key_factors": [], "expected_direction": {}, "mitigating_factors": {},
                     "allowed_features": []}))
     print(json.dumps(numbers_in("PD 0.507, 50.1 points, 1-30 days")))
+
+
+def misattributed_numbers(answer: dict | None, facts: dict, sections: dict[str, str] | None = None) -> list[dict]:
+    """Numbers in a factor's evidence that do not belong to that factor.
+
+    The plain number check only asks whether a number exists anywhere in the fact
+    sheet or the retrieved text, so a real figure quoted for the wrong feature
+    passes it. Here a number in factor F's evidence must come from F's own fact
+    sheet entries, from the documentation section on F, or from the applicant-level
+    figures (score, PDs, portfolio default rate, band limits).
+    """
+    if not answer:
+        return []
+    sections = sections or {}
+    glob = {k: v for k, v in facts.items()
+            if k not in ("scorecard_reason_codes", "shap_raises_risk", "shap_lowers_risk")}
+    rows = facts.get("scorecard_reason_codes", []) + facts.get("shap_raises_risk", []) + facts.get("shap_lowers_risk", [])
+    out = []
+    for f in answer.get("factors", []):
+        feat = f.get("feature", "")
+        own = [r for r in rows if r.get("feature") == feat]
+        allowed = allowed_numbers({"g": glob, "own": own}, sections.get(feat, "") + " " + feat)
+        for x, nd in numbers_with_decimals(f.get("evidence", "")):
+            if not supported(x, allowed, nd):
+                out.append({"feature": feat, "number": x, "evidence": f.get("evidence", "")})
+    return out

@@ -13,7 +13,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 from sklearn.metrics import cohen_kappa_score
 
-from .checks import allowed_numbers, numbers_with_decimals, supported
+from .checks import allowed_numbers, misattributed_numbers, numbers_with_decimals, supported
 from .judge import CRITERIA
 from .run import RES, load_jsonl
 
@@ -146,6 +146,36 @@ def main() -> None:
                        "the answers the number check flags.")
             out += ["### Does the judge agree with the automatic checks?", "", txt, ""]
             summary["judge_vs_checks_spearman"] = {"rho": rho, "p": p, "n": len(m)}
+
+    # Attribution: a real number quoted for the wrong feature passes the plain number check.
+    doc = Path("docs/model_documentation.md")
+    if doc.exists() and autos:
+        from ..modeldoc import chunks
+        sections = {c["title"].replace("Characteristic ", "", 1): c["text"] for c in chunks(doc.read_text())
+                    if c["title"].startswith("Characteristic ")}
+        facts_by = {c["case_id"]: c["facts"] for c in load_jsonl(Path("eval/cases.jsonl"))}
+        out += ["### Are the numbers attributed to the right feature?", "",
+                "A number in a factor's evidence must come from that factor's own fact-sheet entries, the "
+                "documentation section on that factor, or the applicant-level figures.", "",
+                "| | " + " | ".join(autos) + " |", "|---|" + "---|" * len(autos)]
+        att = {}
+        for v in autos:
+            rs = [r for r in load_jsonl(RES / f"answers_{v}.jsonl") if r["answer"]]
+            mis = [misattributed_numbers(r["answer"], facts_by[r["case_id"]], sections) for r in rs]
+            att[v] = {"answers": len(rs), "answers_with_misattributed": sum(bool(m) for m in mis),
+                      "misattributed_numbers": sum(len(m) for m in mis),
+                      "examples": [m[0] | {"case_id": r["case_id"]} for r, m in zip(rs, mis) if m][:5]}
+        out.append("| answers with a number attributed to the wrong feature | "
+                   + " | ".join(f"{a['answers_with_misattributed']} of {a['answers']}" for a in att.values()) + " |")
+        out.append("| misattributed numbers | " + " | ".join(str(a["misattributed_numbers"]) for a in att.values()) + " |")
+        out.append("")
+        for v, a in att.items():
+            for ex in a["examples"][:3]:
+                out.append(f"- {v} {ex['case_id']}: `{ex['feature']}` evidence \"{ex['evidence']}\" "
+                           f"quotes {ex['number']:g}, which is not one of that feature's figures.")
+        out.append("")
+        summary["attribution"] = {v: {k: a[k] for k in ("answers", "answers_with_misattributed", "misattributed_numbers")}
+                                  for v, a in att.items()}
 
     # The judge sees the fact sheet only, not the retrieved documentation. Count the
     # numbers it calls unsupported that are in fact in the context the assistant was given.

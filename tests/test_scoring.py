@@ -127,3 +127,15 @@ def test_rounded_percent_is_supported_and_small_integers_are_checked():
     (v, nd), = numbers_with_decimals("PD of 3%")[-1:]
     assert not supported(v, [0.385, 0.507], nd)
     assert numbers_in("1,2,3") == [1.0, 2.0, 3.0]
+
+
+def test_misattributed_number_is_caught():
+    from risklens.evals.checks import misattributed_numbers
+    facts = {"score": 560, "scorecard_reason_codes": [
+        {"feature": "a", "applicant_value": 3.2, "points_lost": 7.7},
+        {"feature": "b", "applicant_value": 1.5, "points_lost": 2.1}]}
+    sections = {"a": "(2, 5]: 30 points, default rate 9.0%", "b": "(1, 2]: 31 points, default rate 10.3%"}
+    ok = {"factors": [{"feature": "a", "evidence": "value 3.2, points_lost 7.7, default rate 9.0%"}]}
+    bad = {"factors": [{"feature": "a", "evidence": "value 3.2, default rate 10.3%"}]}
+    assert misattributed_numbers(ok, facts, sections) == []
+    assert [m["number"] for m in misattributed_numbers(bad, facts, sections)] == [10.3]

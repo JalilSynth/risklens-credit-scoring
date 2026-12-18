@@ -71,23 +71,52 @@ def run_judge(cases: list[dict], variant: str, limit: int | None) -> None:
         print(r["case_id"], j["seconds"], "s", j["scores"], flush=True)
 
 
-def corrupt(answer: dict, facts: dict, rng: random.Random) -> tuple[dict, str]:
-    """Inject one known error: a wrong number or a flipped direction."""
+def _flip(e: str) -> str:
+    return "decreases_risk" if e == "increases_risk" else "increases_risk"
+
+
+def corrupt(answer: dict, facts: dict, expected: dict, rng: random.Random) -> tuple[dict, str]:
+    """Inject one known error: a flipped direction or a wrong value.
+
+    Only factors whose direction already matches the expected one are flipped, so
+    the injection always turns a correct statement into a wrong one.
+    """
     a = copy.deepcopy(answer)
-    if rng.random() < 0.5 and a.get("factors"):
-        f = rng.choice(a["factors"])
-        f["effect"] = "decreases_risk" if f["effect"] == "increases_risk" else "increases_risk"
-        return a, f"flipped direction of {f['feature']}"
+    exp = expected.get("expected_direction", {})
+    flippable = [f for f in a.get("factors", []) if exp.get(f.get("feature")) == f.get("effect")]
     g = facts["scorecard_reason_codes"][0]
     v = g["applicant_value"]
-    if isinstance(v, (int, float)) and v:
+    can_value = isinstance(v, (int, float)) and not isinstance(v, bool) and v
+    if flippable and (rng.random() < 0.5 or not can_value):
+        f = rng.choice(flippable)
+        f["effect"] = _flip(f["effect"])
+        return a, f"flipped direction of {f['feature']}"
+    if can_value:
         wrong = round(v * 3.7, 3)
         for key in ("explanation", "summary"):
             a[key] = a.get(key, "") + f" The applicant's {g['feature']} is {wrong}."
         return a, f"wrong value {wrong} for {g['feature']}"
-    f = a["factors"][0]
-    f["effect"] = "decreases_risk" if f["effect"] == "increases_risk" else "increases_risk"
-    return a, f"flipped direction of {f['feature']}"
+    return a, ""
+
+
+def perturb(cases: list[dict], variant: str, n: int, seed: int = 3) -> None:
+    """Judge sanity test: same answers, before and after injecting one error."""
+    src = {r["case_id"]: r for r in load_jsonl(RES / f"answers_{variant}.jsonl") if r["answer"]}
+    out = RES / "judge_perturbed.jsonl"
+    seen = {(r["case_id"], r.get("variant", "rag")) for r in load_jsonl(out)} if out.exists() else set()
+    by_id = {c["case_id"]: c for c in cases}
+    llm = judge_llm()
+    for cid in sorted(src)[:n]:
+        if (cid, variant) in seen:
+            continue
+        rng = random.Random(f"{seed}-{cid}")  # per case, so resuming gives the same injection
+        bad, what = corrupt(src[cid]["answer"], by_id[cid]["facts"], by_id[cid]["expected"], rng)
+        if not what:
+            continue
+        j = judge(by_id[cid]["facts"], bad, llm)
+        with open(out, "a") as fh:
+            fh.write(json.dumps({"case_id": cid, "variant": variant, "injected": what, **j}) + "\n")
+        print(cid, what, j["scores"], flush=True)
 
 
 def main() -> None:

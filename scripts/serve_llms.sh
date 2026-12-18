@@ -33,13 +33,22 @@ case ${1:-serve} in
     pull ai/embeddinggemma q8_0 embeddinggemma-300m-q8_0.gguf
     ;;
   serve)
-    # one slot each keeps memory low enough to run beside Hive on a 16 GB machine
-    $LLAMA -m "$MODELS/qwen3-4b-instruct-2507-q4_k_m.gguf" --alias qwen3-4b-instruct-2507-q4_k_m \
-      --port 8081 -c 8192 -np 1 -t "$THREADS" --jinja > /tmp/risklens_assistant.log 2>&1 &
-    $LLAMA -m "$MODELS/gemma4-12b-qat.gguf" --alias gemma4-12b-qat \
-      --port 8082 -c 6144 -np 1 -t "$THREADS" --jinja --reasoning-budget 0 > /tmp/risklens_judge.log 2>&1 &
-    $LLAMA -m "$MODELS/embeddinggemma-300m-q8_0.gguf" --alias embeddinggemma-300m \
-      --port 8083 --embeddings -c 2048 -np 1 -t "$THREADS" > /tmp/risklens_embed.log 2>&1 &
-    echo "assistant :8081, judge :8082, embeddings :8083 (logs in /tmp/risklens_*.log)"
+    # serve [assistant] [judge] [embed]; default all three. On a 16 GB machine
+    # serve the assistant and embeddings first, then the judge on its own
+    # (scripts/run_eval.sh does this), so the 12B judge never shares RAM.
+    shift || true
+    roles=${*:-assistant judge embed}
+    for r in $roles; do case $r in
+      assistant) $LLAMA -m "$MODELS/qwen3-4b-instruct-2507-q4_k_m.gguf" --alias qwen3-4b-instruct-2507-q4_k_m \
+          --port 8081 -c 8192 -np 1 -t "$THREADS" --jinja > /tmp/risklens_assistant.log 2>&1 & ;;
+      judge) $LLAMA -m "$MODELS/gemma4-12b-qat.gguf" --alias gemma4-12b-qat \
+          --port 8082 -c 6144 -np 1 -t "$THREADS" --jinja --reasoning-budget 0 > /tmp/risklens_judge.log 2>&1 & ;;
+      embed) $LLAMA -m "$MODELS/embeddinggemma-300m-q8_0.gguf" --alias embeddinggemma-300m \
+          --port 8083 --embeddings -c 2048 -np 1 -t "$THREADS" > /tmp/risklens_embed.log 2>&1 & ;;
+    esac; done
+    echo "serving: $roles (assistant :8081, judge :8082, embeddings :8083; logs in /tmp/risklens_*.log)"
+    ;;
+  stop)
+    pkill -f "llama-server.*--port ${2:-808}" || true
     ;;
 esac

@@ -80,17 +80,16 @@ PYTHONPATH=src python -m risklens.sas_export                 # WoE data for SAS 
 # 4. LLMs (free, local): GGUF weights from Docker Hub's ai/ namespace + llama.cpp
 scripts/serve_llms.sh pull && scripts/serve_llms.sh serve
 
-# 5. Evaluation
+# 5. Evaluation (resumable; MANAGE_SERVERS=1 loads the 4B assistant and the 12B judge one after
+#    the other so the whole run fits in 16 GB of RAM, about 4 h on 4 CPU cores)
 PYTHONPATH=src python -m risklens.evals.cases --n 50
-PYTHONPATH=src python -m risklens.evals.run generate --variant rag
-PYTHONPATH=src python -m risklens.evals.run generate --variant no_rag
-PYTHONPATH=src python -m risklens.evals.run judge --variant rag
-PYTHONPATH=src python -m risklens.evals.run perturb
-PYTHONPATH=src python -m risklens.evals.human                 # rating sheet for a person
-PYTHONPATH=src python -m risklens.evals.report
+MANAGE_SERVERS=1 scripts/run_eval.sh          # rag + no_rag answers, judge, injected errors, report
 
 # 6. Demo
 streamlit run app/streamlit_app.py
+
+# 7. Notebooks (read the artifacts above; outputs are committed)
+python scripts/build_notebooks.py && jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb
 ```
 
 Any OpenAI-compatible endpoint works for the assistant and the judge (Ollama, vLLM, Groq): set
@@ -120,6 +119,7 @@ scripts/     pipeline runner, DDL generator, LLM serving, synthetic data
 src/risklens binning, scorecard, LightGBM + SHAP, fact sheet, RAG, assistant, evals/
 sas/         SAS OnDemand replication
 app/         Streamlit demo
+notebooks/   01 Hive and features, 02 scorecard vs LightGBM, 03 assistant evaluation
 eval/        test cases, answers, judge scores, human ratings
 reports/     evaluation report
 tests/       unit tests (CI also runs the whole Hive pipeline on synthetic data)

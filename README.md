@@ -1,47 +1,128 @@
 # RiskLens
 
-Credit scoring on **Hadoop/Hive**, a classic **WoE scorecard** benchmarked against **LightGBM**, and an
-**LLM assistant that explains each credit decision**, evaluated with a test set, automatic faithfulness
-checks and an **LLM-as-judge** that is itself validated.
+**Credit scoring on Hadoop/Hive, a classic WoE scorecard benchmarked against LightGBM, and an LLM assistant
+that explains each credit decision, evaluated before anyone trusts it.**
 
-> Status: work in progress. The pipeline runs end to end on synthetic data in CI; results on
-> Home Credit Default Risk will be added here once the full run is done. No number in this README
-> is written by hand: every figure comes from a file produced by the code.
+Built on the public [Home Credit Default Risk](https://www.kaggle.com/competitions/home-credit-default-risk) data
+(307,511 applicants, five tables, 44 million rows). Everything runs locally and for free: Docker, open-weight
+models, no paid API.
 
-## Architecture
+> Every figure in this README is produced by code (`scripts/render_results.py`, `python -m risklens.evals.report`).
+> None is typed by hand.
 
-```mermaid
-flowchart LR
-  K[Home Credit CSVs<br/>Kaggle] --> H[(HDFS)]
-  subgraph Docker
-    H --> R[Hive raw<br/>external tables]
-    R --> C[Hive curated<br/>ORC, partitioned]
-    C --> F[Hive features<br/>delinquency, debt ratios, tenure]
-  end
-  F --> S[Scorecard<br/>WoE/IV + logistic + PDO points]
-  F --> L[LightGBM challenger<br/>+ SHAP]
-  S --> SAS[SAS OnDemand<br/>replication]
-  S --> FS[Fact sheet<br/>reason codes + SHAP]
-  L --> FS
-  S --> D[Model documentation]
-  D --> RAG[Hybrid retrieval<br/>BM25 + EmbeddingGemma]
-  FS --> A[LLM assistant<br/>Qwen3 4B, JSON output]
-  RAG --> A
-  A --> E[Evaluation<br/>checks + Gemma 4 judge + human sample]
-  A --> UI[Streamlit demo]
-  E --> UI
-```
+![architecture](docs/architecture.png)
 
-## Quick start
+## What it shows
+
+| Area | What is in the repo |
+|---|---|
+| Big data | HDFS + Hive 4 in Docker. Raw external tables, typed **ORC tables partitioned** by product, status and recency, and **HiveQL feature engineering** (delinquency, debt ratios, tenure). Partition pruning is verified with `EXPLAIN DEPENDENCY`. |
+| Credit risk | **WoE/IV scorecard**: monotonic binning written from scratch, IV and correlation filters, unpenalized logistic regression with a sign check, **PDO points scaling** and **reason codes**. **LightGBM** challenger. **AUC, Gini, KS** with bootstrap intervals and a paired AUC test. |
+| SAS | `sas/risklens_scorecard.sas` replicates the logistic step, hold-out AUC and KS in SAS OnDemand for Academics on the same WoE data. |
+| LLM | An assistant that explains a score from a **fact sheet** (reason codes + SHAP) and **hybrid RAG** (BM25 + EmbeddingGemma) over the model documentation. Qwen3 4B served with llama.cpp, JSON output. |
+| LLM evaluation | 50 test cases with expected answers, **automatic faithfulness checks** (band, reason-code coverage, direction, unsupported numbers, protected attributes), **LLM-as-judge** (Gemma 4 12B, written rubric), a **judge sanity test with injected errors**, a RAG ablation and a **human rating** sheet with agreement metrics. |
+| Demo | Streamlit app: score, reason codes, SHAP, explanation, evaluation panel and a rating tab. |
+
+## Results
+
+<!-- results:start -->
+### Models (hold-out)
+
+Home Credit `application_train` with bureau, bureau balance, previous applications and installments. 215,257 applicants to train, 92,254 held out (stratified random split; the data has no application date, so an out-of-time test is not possible). Default rate 8.07%.
+
+| model | AUC (95% bootstrap CI) | Gini | KS |
+|---|---|---|---|
+| WoE scorecard (logistic, points) | 0.746 (0.739 to 0.751) | 0.491 | 0.371 |
+| LightGBM challenger | 0.777 (0.772 to 0.783) | 0.554 | 0.419 |
+
+LightGBM gains +0.032 AUC over the scorecard (paired bootstrap 95% CI +0.029 to +0.035). The scorecard keeps 15 characteristics and every one of them can be read as a points table. Riskiest score decile default rate: 25.6%; safest: 1.5%.
+
+![ROC and deciles](docs/models.png)
+
+Strongest characteristics by Information Value: `ext_mean` 0.619, `ext_23_prod` 0.494, `ext_min` 0.472, `ext_source_3` 0.336, `ext_source_2` 0.317, `ext_source_1` 0.147, `employment_years` 0.111, `employed_share_of_life` 0.087.
+
+### Hive pipeline
+
+Full run on Home Credit in Docker (single-node HDFS + HiveServer2, Tez local mode, 8 GB heap, 4 vCPU):
+`scripts/hive_pipeline.sh data/raw` took 8 min 30 s end to end.
+
+| step | time |
+|---|---|
+| raw external tables (1.7 GB of CSV on HDFS) | 4 s |
+| curated: typed ORC, 5 partitioned tables, 44.6 M rows (338 MB) | 271 s |
+| features: 4 aggregate tables + 307,511-row applicant table | 165 s |
+
+Rows in the curated layer: bureau_balance 27,299,925; installments 13,605,401; bureau 1,716,428;
+previous_application 1,670,214; applicant 307,511. ORC stores the 1.7 GB of CSV in 338 MB.
+
+Partition pruning: the 12-month delinquency query reads only `bureau_balance/years_back=0`
+(7,094,766 of 27,299,925 rows, 26%), as `EXPLAIN DEPENDENCY` shows in [`reports/partition_demo.txt`](reports/partition_demo.txt).
+
+<!-- results:end -->
+
+## Run it
 
 ```bash
 pip install -r requirements.txt
-python scripts/make_sample_data.py --out data/sample      # or put Home Credit CSVs in data/raw
-docker compose -f infra/docker-compose.yml up -d           # HDFS + HiveServer2
-scripts/hive_pipeline.sh data/sample                       # raw -> curated -> features
-PYTHONPATH=src python -m risklens.train                    # scorecard + LightGBM -> artifacts/
-PYTHONPATH=src python -m risklens.modeldoc                 # model documentation (RAG corpus)
+
+# 1. Data: put the Kaggle CSVs in data/raw/ (or make a small synthetic set)
+python scripts/make_sample_data.py --out data/sample        # synthetic, for a quick try
+
+# 2. Hive on HDFS
+HIVE_HEAP=8g docker compose -f infra/docker-compose.yml up -d
+scripts/hive_pipeline.sh data/raw                            # raw -> curated -> features -> CSV
+
+# 3. Models
+PYTHONPATH=src python -m risklens.train                      # scorecard + LightGBM -> artifacts/
+PYTHONPATH=src python -m risklens.modeldoc                   # model documentation = RAG corpus
+PYTHONPATH=src python -m risklens.sas_export                 # WoE data for SAS OnDemand
+
+# 4. LLMs (free, local): GGUF weights from Docker Hub's ai/ namespace + llama.cpp
+scripts/serve_llms.sh pull && scripts/serve_llms.sh serve
+
+# 5. Evaluation
+PYTHONPATH=src python -m risklens.evals.cases --n 50
+PYTHONPATH=src python -m risklens.evals.run generate --variant rag
+PYTHONPATH=src python -m risklens.evals.run generate --variant no_rag
+PYTHONPATH=src python -m risklens.evals.run judge --variant rag
+PYTHONPATH=src python -m risklens.evals.run perturb
+PYTHONPATH=src python -m risklens.evals.human                 # rating sheet for a person
+PYTHONPATH=src python -m risklens.evals.report
+
+# 6. Demo
 streamlit run app/streamlit_app.py
+```
+
+Any OpenAI-compatible endpoint works for the assistant and the judge (Ollama, vLLM, Groq): set
+`RISKLENS_LLM_URL`, `RISKLENS_JUDGE_URL` and `RISKLENS_EMBED_URL`.
+
+## Design notes
+
+- **Why a scorecard and LightGBM.** Banks still deploy points scorecards because every point can be explained
+  and audited. LightGBM shows how much accuracy that transparency costs. The assistant explains the scorecard
+  decision and uses SHAP from the challenger as a second view.
+- **Expected answers are derived, not hand written.** The risk band and reason codes come from the scorecard,
+  directions from the WoE sign of the applicant's bin (or the SHAP sign), so the test set has no labelling noise.
+- **The judge is tested too.** Known errors are injected into answers and the judge has to catch them; its scores
+  are also correlated with the automatic number check and compared with human ratings.
+- **Hive in local mode, tuned.** Tez local mode leaves the sort buffer tiny (PipelinedSorter then spills one
+  record at a time) and parallel inline tasks race on ORC's shared writer memory manager. The config in
+  `infra/hive-conf/` fixes both; quoted CSVs use OpenCSVSerde, the rest the much faster native reader.
+- **Limits.** Home Credit has no application date, so validation is a stratified random hold-out, not an
+  out-of-time test. Gender is never a model input. The explanations describe the model, not the applicant.
+
+## Repository
+
+```
+infra/       docker compose for HDFS + HiveServer2, Hive/Tez config
+hive/        HiveQL: curated (ORC, partitioned) and features
+scripts/     pipeline runner, DDL generator, LLM serving, synthetic data
+src/risklens binning, scorecard, LightGBM + SHAP, fact sheet, RAG, assistant, evals/
+sas/         SAS OnDemand replication
+app/         Streamlit demo
+eval/        test cases, answers, judge scores, human ratings
+reports/     evaluation report
+tests/       unit tests (CI also runs the whole Hive pipeline on synthetic data)
 ```
 
 ## Author

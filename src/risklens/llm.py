@@ -32,8 +32,17 @@ class LLM:
                                        "json_schema": {"name": "answer", "schema": schema, "strict": True}}
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         t0 = time.time()
-        resp = httpx.post(f"{self.base_url.rstrip('/')}/chat/completions", json=body,
-                          headers=headers, timeout=self.timeout)
+        for attempt in range(30):  # a local server answers 503 while it loads the model
+            try:
+                resp = httpx.post(f"{self.base_url.rstrip('/')}/chat/completions", json=body,
+                                  headers=headers, timeout=self.timeout)
+                if resp.status_code != 503:
+                    break
+            except httpx.ConnectError:
+                if attempt == 29:
+                    raise
+            time.sleep(10)
+            t0 = time.time()
         resp.raise_for_status()
         data = resp.json()
         text = data["choices"][0]["message"].get("content") or ""

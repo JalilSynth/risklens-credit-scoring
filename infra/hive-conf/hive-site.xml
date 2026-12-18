@@ -7,6 +7,14 @@
   <property><name>hive.user.install.directory</name><value>/tmp/hive/install</value></property>
   <property><name>hive.execution.engine</name><value>tez</value></property>
   <property><name>tez.local.mode</name><value>true</value></property>
+  <!-- one Tez task at a time: in local mode tasks share one JVM, and parallel
+       tasks race on ORC's shared writer memory manager (NPE in OutStream.spill) -->
+  <property><name>tez.am.inline.task.execution.max-tasks</name><value>1</value></property>
+  <!-- local mode leaves the sort buffer tiny, and PipelinedSorter then spills
+       one record per span (and logs each one): give it a real buffer -->
+  <property><name>tez.runtime.io.sort.mb</name><value>256</value></property>
+  <property><name>tez.runtime.unordered.output.buffer.size-mb</name><value>64</value></property>
+  <property><name>tez.grouping.max-size</name><value>67108864</value></property>
   <property><name>tez.runtime.optimize.local.fetch</name><value>true</value></property>
   <property><name>mapreduce.framework.name</name><value>local</value></property>
   <property><name>hive.exec.submit.local.task.via.child</name><value>false</value></property>

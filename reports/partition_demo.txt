@@ -1,0 +1,12 @@
+Explain
+{"input_tables":[{"tablename":"curated@bureau_balance","tabletype":"EXTERNAL_TABLE"}],"input_partitions":[{"partitionName":"curated@bureau_balance@years_back=0"}]}
+partition
+years_back=0
+years_back=1
+years_back=2
+years_back=3
+years_back=4
+years_back=5
+years_back=6
+years_back=7
+years_back=8

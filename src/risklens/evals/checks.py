@@ -2,13 +2,15 @@
 
 - band_correct: risk band equals the scorecard band.
 - factor_coverage: share of the top-3 reason codes the answer mentions.
-- direction_accuracy: among mentioned factors with a known direction, share
-  with the right one (reason codes and positive SHAP raise risk, negative
-  SHAP lowers it).
+- direction_accuracy: among the structured factors with a known expected
+  direction (scorecard: WoE sign of the applicant's bin; SHAP-only: SHAP
+  sign), share with the right one.
 - unknown_features: factors named that are not in the fact sheet.
 - numbers: every number in the answer is matched against the numbers of the
   fact sheet and of the retrieved documentation. Unmatched numbers count as
-  hallucinated. Percent forms (0.385 vs 38.5%) and rounding are accepted.
+  hallucinated. Percent forms (0.385 vs 38.5%), rounding to the decimals
+  written in the answer and k/M suffixes are accepted. Signs are ignored here
+  (directions are checked separately).
 - protected_mention: the answer mentions gender/sex.
 """
 from __future__ import annotations
@@ -16,22 +18,27 @@ from __future__ import annotations
 import json
 import re
 
-NUM = re.compile(r"(?<![A-Za-z_])[-+]?\d[\d,]*\.?\d*")
+NUM = re.compile(r"(?<![A-Za-z_\d.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([kKmM](?![a-zA-Z]))?")
+LIST_MARKER = re.compile(r"(?m)^\s*\d+[.)]\s")
 PROTECTED = re.compile(r"\b(gender|sex|male|female|woman|man|men|women|code_gender)\b", re.I)
-IGNORE = {1, 2, 3, 4, 5, 12}  # bucket numbers, list markers, "12 months"
+
+
+def numbers_with_decimals(text: str) -> list[tuple[float, int]]:
+    """(value, decimals written) for every number in the text."""
+    text = LIST_MARKER.sub(" ", text or "")
+    out = []
+    for whole, frac, suffix in NUM.findall(text):
+        v = float(whole.replace(",", "") + (frac or ""))
+        nd = len(frac) - 1 if frac else 0
+        if suffix:
+            mult = 1e3 if suffix.lower() == "k" else 1e6
+            v, nd = v * mult, nd - (3 if mult == 1e3 else 6)
+        out.append((v, nd))
+    return out
 
 
 def numbers_in(text: str) -> list[float]:
-    out = []
-    for m in NUM.findall(text or ""):
-        s = m.replace(",", "")
-        if s in {"", "-", "+", "."}:
-            continue
-        try:
-            out.append(float(s.rstrip(".")))
-        except ValueError:
-            pass
-    return out
+    return [v for v, _ in numbers_with_decimals(text)]
 
 
 def _walk(obj, acc):
@@ -56,23 +63,19 @@ def allowed_numbers(facts: dict, context: str = "") -> list[float]:
     return acc
 
 
-def supported(x: float, allowed: list[float]) -> bool:
+def supported(x: float, allowed: list[float], nd: int | None = None) -> bool:
+    """x (written with nd decimals) matches an allowed value, as is, as a
+    percentage or as a fraction, within half a unit of its last written digit."""
     x = abs(x)
-    allowed = [abs(a) for a in allowed]
-    if x in IGNORE:
-        return True
+    if nd is None:
+        t = repr(float(x)).rstrip("0").rstrip(".")
+        nd = len(t.split(".")[1]) if "." in t else 0
+    half = 0.5 * 10 ** (-nd) + 1e-9
     for a in allowed:
+        a = abs(a)
         for cand in (a, a * 100, a / 100):
-            if cand == 0:
-                if x == 0:
-                    return True
-                continue
-            if abs(x - cand) <= max(0.006 * abs(cand), 0.0051):
+            if abs(x - cand) <= max(half, 0.005 * cand):
                 return True
-            # answer rounded the value further: 0.0681 -> 0.07 or 0.068, 178300 -> 178k
-            for nd in (0, 1, 2, 3):
-                if round(cand, nd) == x:
-                    return True
     return False
 
 
@@ -99,8 +102,9 @@ def check(answer: dict | None, facts: dict, expected: dict, context: str = "") -
     unknown = [n for n in named if n not in known]
 
     allowed = allowed_numbers(facts, context)
-    nums = numbers_in(text)
-    bad = [x for x in nums if not supported(x, allowed)]
+    found = numbers_with_decimals(text)
+    nums = [v for v, _ in found]
+    bad = [v for v, nd in found if not supported(v, allowed, nd)]
     return {
         "parsed": True,
         "band_correct": answer.get("risk_band") == expected["risk_band"],

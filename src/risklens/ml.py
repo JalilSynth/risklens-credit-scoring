@@ -8,9 +8,11 @@ import shap
 
 from .data import CATEGORICAL, NUMERIC
 
-PARAMS = dict(objective="binary", learning_rate=0.03, num_leaves=31, min_child_samples=100,
-              subsample=0.8, subsample_freq=1, colsample_bytree=0.7, reg_lambda=1.0,
-              n_estimators=5000, verbose=-1)
+# Close to the settings that worked best in public Home Credit solutions:
+# shallow trees, low feature fraction, some L2 (NoxMoon, deepsense.ai write-ups).
+PARAMS = dict(objective="binary", learning_rate=0.02, num_leaves=32, max_depth=8, min_child_samples=100,
+              subsample=0.85, subsample_freq=1, colsample_bytree=0.4, reg_lambda=5.0, min_split_gain=0.02,
+              n_estimators=10000, n_jobs=4, verbose=-1)
 
 
 def to_matrix(df: pd.DataFrame, categories: dict[str, list[str]] | None = None) -> tuple[pd.DataFrame, dict]:

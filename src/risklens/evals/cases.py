@@ -2,8 +2,8 @@
 
 Cases are stratified over scorecard score deciles so every risk band is
 represented. The expected answer is derived from the models, not written by
-hand: risk band, the top reason codes (all must be reported as increasing
-risk), and the SHAP drivers in both directions.
+hand: risk band, the top reason codes, and the expected direction of every
+factor (scorecard: sign of the bin's WoE; SHAP-only factors: sign of SHAP).
 
     python -m risklens.evals.cases --n 50 --out eval/cases.jsonl
 """
@@ -22,7 +22,8 @@ from ..service import RiskLens
 def expected(f: dict, k_reason: int = 3) -> dict:
     # Direction ground truth: the scorecard bin's WoE sign; for features only in
     # SHAP, the SHAP sign. Features where the two models disagree are not judged.
-    sc_dir = {g["feature"]: g["effect_vs_average"] for g in f["scorecard_reason_codes"]}
+    sc_dir = {g["feature"]: g["effect_vs_average"] for g in f["scorecard_reason_codes"]
+              if g["effect_vs_average"] != "average"}
     shap_dir = {g["feature"]: "increases_risk" for g in f["shap_raises_risk"]}
     shap_dir |= {g["feature"]: "decreases_risk" for g in f["shap_lowers_risk"]}
     exp_dir = {}
@@ -55,12 +56,11 @@ def main() -> None:
     preds = rl.preds.copy()
     preds["decile"] = pd.qcut(preds["score"].rank(method="first"), 10, labels=False)
     rng = np.random.default_rng(a.seed)
-    per = int(np.ceil(a.n / 10))
+    sizes = [len(c) for c in np.array_split(np.arange(a.n), 10)]
     ids = []
     for d in range(10):
         pool = preds.index[preds.decile == d].to_numpy()
-        ids += list(rng.choice(pool, per, replace=False))
-    ids = ids[: a.n]
+        ids += list(rng.choice(pool, sizes[d], replace=False))
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     with open(a.out, "w") as fh:
         for i, aid in enumerate(ids):

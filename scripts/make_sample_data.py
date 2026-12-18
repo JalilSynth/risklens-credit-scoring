@@ -51,6 +51,10 @@ def make(n: int, seed: int) -> dict[str, pd.DataFrame]:
         "REGION_RATING_CLIENT": rng.choice([1, 2, 3], n, p=[0.1, 0.75, 0.15]),
         "EXT_SOURCE_1": ext1, "EXT_SOURCE_2": ext(1.0), "EXT_SOURCE_3": ext(1.2),
         "DAYS_LAST_PHONE_CHANGE": -rng.integers(0, 4000, n),
+        "OWN_CAR_AGE": np.where(rng.random(n) < 0.66, np.nan, rng.integers(0, 30, n)),
+        "REGION_RATING_CLIENT_W_CITY": rng.choice([1, 2, 3], n, p=[0.1, 0.75, 0.15]),
+        "DEF_30_CNT_SOCIAL_CIRCLE": rng.poisson(0.15, n),
+        "AMT_REQ_CREDIT_BUREAU_YEAR": rng.poisson(1.9, n),
     })
 
     # bureau: 0..8 previous loans at other institutions
@@ -97,7 +101,11 @@ def make(n: int, seed: int) -> dict[str, pd.DataFrame]:
         "AMT_APPLICATION": np.round(np.exp(rng.normal(11, 1, mp)), -2),
         "AMT_CREDIT": np.round(np.exp(rng.normal(11, 1, mp)), -2),
         "NAME_CONTRACT_STATUS": np.where(refused, "Refused", rng.choice(["Approved", "Canceled", "Unused offer"], mp, p=[0.8, 0.17, 0.03])),
+        "AMT_ANNUITY": np.round(rng.uniform(2000, 30000, mp), 2),
+        "CNT_PAYMENT": rng.choice([6, 12, 18, 24, 36], mp).astype(float),
         "DAYS_DECISION": -rng.integers(1, 2900, mp),
+        "DAYS_FIRST_DUE": np.where(rng.random(mp) < 0.3, 365243.0, -rng.integers(1, 2800, mp)),
+        "FLAG_LAST_APPL_PER_CONTRACT": rng.choice(["Y", "N"], mp, p=[0.995, 0.005]),
     })
 
     # installments of approved previous loans

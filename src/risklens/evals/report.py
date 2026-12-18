@@ -138,23 +138,26 @@ def main() -> None:
                     "the answers the number check flags.", ""]
             summary["judge_vs_checks_spearman"] = {"rho": rho, "p": p, "n": len(m)}
 
-    pert = load_jsonl(RES / "judge_perturbed.jsonl")
-    pert = [r for r in pert if r.get("scores")]
+    pert = [r for r in load_jsonl(RES / "judge_perturbed.jsonl") if r.get("scores")]
     if pert and "rag" in judges:
         base = judges["rag"].set_index("case_id")
-        rows = [(r["case_id"], r["injected"], base.at[r["case_id"], "faithfulness"], r["scores"]["faithfulness"])
-                for r in pert if r["case_id"] in base.index]
-        d = pd.DataFrame(rows, columns=["case_id", "injected", "before", "after"])
-        det = (d.after < d.before).mean()
+        rows = [(r["case_id"], r["injected"], base.at[r["case_id"], "faithfulness"], r["scores"]["faithfulness"],
+                 base.at[r["case_id"], "n_errors"], len(r["scores"]["errors"]))
+                for r in pert if r.get("variant", "rag") == "rag" and r["case_id"] in base.index]
+        d = pd.DataFrame(rows, columns=["case_id", "injected", "before", "after", "err_before", "err_after"])
+        d["detected"] = (d.after < d.before) | (d.err_after > d.err_before)
         out += ["## Judge sanity test (injected errors)", "",
-                f"One known error (a wrong number or a flipped direction) was injected into {len(d)} answers "
-                "and the judge scored them again.", "",
-                f"- faithfulness dropped in {det:.0%} of the corrupted answers",
+                f"One known error (a flipped direction on a factor the assistant had right, or a wrong "
+                f"value for the top reason code) was injected into {len(d)} answers and the judge scored them again.", "",
+                f"- detected (faithfulness lower or more errors listed): {d.detected.mean():.0%}",
+                f"- faithfulness lower: {(d.after < d.before).mean():.0%}; "
+                f"{(d.before == 1).sum()} answers were already at 1 and could not drop",
                 f"- mean faithfulness {d.before.mean():.2f} before vs {d.after.mean():.2f} after",
                 f"- detection by type: " + ", ".join(
-                    f"{t}: {(g.after < g.before).mean():.0%} (n={len(g)})"
+                    f"{t}: {g.detected.mean():.0%} (n={len(g)})"
                     for t, g in d.assign(t=d.injected.str.split(" ").str[0]).groupby("t")), ""]
-        summary["perturbation"] = {"n": len(d), "detected": float(det),
+        summary["perturbation"] = {"n": len(d), "detected": float(d.detected.mean()),
+                                   "faithfulness_lower": float((d.after < d.before).mean()),
                                    "before": float(d.before.mean()), "after": float(d.after.mean())}
 
     if HUMAN.exists() and "rag" in judges:
@@ -166,7 +169,10 @@ def main() -> None:
                     "|---|---|---|---|---|"]
             hum = {}
             for k in CRITERIA:
-                a, b = m[f"{k}_human"].astype(int), m[f"{k}_judge"].astype(int)
+                mk = m.dropna(subset=[f"{k}_human", f"{k}_judge"])
+                if mk.empty:
+                    continue
+                a, b = mk[f"{k}_human"].astype(int), mk[f"{k}_judge"].astype(int)
                 kappa = cohen_kappa_score(a, b, weights="quadratic", labels=[1, 2, 3, 4, 5])
                 rho = spearmanr(a, b).correlation if a.nunique() > 1 and b.nunique() > 1 else float("nan")
                 out.append(f"| {k} | {(a == b).mean():.0%} | {((a - b).abs() <= 1).mean():.0%} | {kappa:.2f} | {rho:.2f} |")

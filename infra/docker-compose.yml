@@ -30,7 +30,7 @@ services:
     environment:
       SERVICE_NAME: hiveserver2
       HIVE_CUSTOM_CONF_DIR: /hive_custom_conf
-      SERVICE_OPTS: "-Xmx3g"
+      SERVICE_OPTS: "-Xmx${HIVE_HEAP:-3g}"
     ports: ["10000:10000", "10002:10002"]
     volumes:
       - ./hive-conf:/hive_custom_conf:ro

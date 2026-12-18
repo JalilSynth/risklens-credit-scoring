@@ -66,7 +66,8 @@ def fact_sheet(row: pd.Series, score_row: pd.Series, reasons: list[dict], shap_r
              "points": r(g["points"]), "max_points": r(g["max_points"]), "points_lost": r(g["shortfall"]),
              "bin_woe": r(g["woe"]),
              # WoE < 0: the applicant's bin defaults more often than the average applicant
-             "effect_vs_average": "increases_risk" if g["woe"] < 0 else "decreases_risk"}
+             "effect_vs_average": ("increases_risk" if g["woe"] < 0 else
+                                   "decreases_risk" if g["woe"] > 0 else "average")}
             for g in reasons
         ],
         "shap_raises_risk": [

@@ -51,9 +51,13 @@ class Scorecard:
         z = self.intercept + sum(self.coefs[c] * w[c] for c in self.selected)
         return 1 / (1 + np.exp(-np.asarray(z)))
 
+    @property
+    def base_points(self) -> float:
+        """Points of a characteristic whose WoE is 0."""
+        return (self.offset - self.factor * self.intercept) / len(self.selected)
+
     def points_table(self) -> pd.DataFrame:
-        k = len(self.selected)
-        base_share = (self.offset - self.factor * self.intercept) / k
+        base_share = self.base_points
         rows = []
         for c in self.selected:
             for b in self.binnings[c].bins:
@@ -70,8 +74,8 @@ class Scorecard:
         for c in self.selected:
             labels = self.binnings[c].transform_labels(df[c])
             out[c] = [lookup.get((c, lab), np.nan) for lab in labels]
-            # unseen bin: average points of the characteristic
-            out[c] = out[c].fillna(pts.loc[pts.variable == c, "points"].mean())
+            # unseen bin: WoE 0 (population average), consistent with predict_proba
+            out[c] = out[c].fillna(self.base_points)
         out["score"] = out[self.selected].sum(axis=1)
         return out
 
@@ -123,17 +127,23 @@ def fit_scorecard(df: pd.DataFrame, y: pd.Series, numeric: list[str], categorica
             cands.append(r.variable)
     woe = pd.DataFrame({c: binnings[c].transform_woe(df[c]) for c in cands}, index=df.index)
     corr = woe.corr().abs()
-    selected: list[str] = []
-    for c in cands:  # cands is sorted by IV, highest first
-        clash = [s for s in selected if corr.at[c, s] > corr_max]
-        if clash:
-            dropped[c] = f"|corr| > {corr_max} with {clash[0]}"
-        elif len(selected) >= max_vars:
-            dropped[c] = f"beyond top {max_vars} by IV"
-        else:
-            selected.append(c)
-
+    banned: dict[str, str] = {}
     while True:
+        # greedy selection by IV, skipping banned and highly correlated candidates
+        selected: list[str] = []
+        skipped: dict[str, str] = {}
+        for c in cands:  # cands is sorted by IV, highest first
+            if c in banned:
+                continue
+            clash = [s for s in selected if corr.at[c, s] > corr_max]
+            if clash:
+                skipped[c] = f"|corr| > {corr_max} with {clash[0]}"
+            elif len(selected) >= max_vars:
+                skipped[c] = f"beyond top {max_vars} by IV"
+            else:
+                selected.append(c)
+        if not selected:
+            raise ValueError("no characteristic left after selection")
         lr = _unpenalized_lr()
         lr.fit(woe[selected], y)
         coefs = dict(zip(selected, lr.coef_[0]))
@@ -141,8 +151,9 @@ def fit_scorecard(df: pd.DataFrame, y: pd.Series, numeric: list[str], categorica
         if not wrong:
             break
         worst = max(wrong, key=lambda c: coefs[c])
-        dropped[worst] = "positive coefficient after multivariate fit"
-        selected.remove(worst)
+        banned[worst] = "positive coefficient after multivariate fit"
+    dropped.update(skipped)
+    dropped.update(banned)
 
     return Scorecard(binnings=binnings, selected=selected, intercept=float(lr.intercept_[0]),
                      coefs={k: float(v) for k, v in coefs.items()}, pdo=pdo,

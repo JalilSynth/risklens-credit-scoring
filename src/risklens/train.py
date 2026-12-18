@@ -23,7 +23,7 @@ from .scorecard import fit_scorecard
 def decile_table(y: np.ndarray, score: np.ndarray) -> pd.DataFrame:
     """Bad rate per score decile (decile 1 = riskiest)."""
     q = pd.qcut(pd.Series(score).rank(method="first"), 10, labels=False)
-    d = pd.DataFrame({"decile": 10 - q, "y": y, "score": score})
+    d = pd.DataFrame({"decile": q + 1, "y": y, "score": score})  # q=0: lowest score = riskiest
     return (d.groupby("decile").agg(n=("y", "size"), bads=("y", "sum"), min_score=("score", "min"),
                                     max_score=("score", "max")).assign(bad_rate=lambda t: t.bads / t.n)
             .sort_index().reset_index())

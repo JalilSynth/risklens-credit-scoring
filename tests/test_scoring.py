@@ -99,3 +99,31 @@ def test_sample_data_and_ddl(tmp_path):
     out = subprocess.run([sys.executable, str(ROOT / "scripts/gen_raw_ddl.py"), str(tmp_path)], check=True,
                          capture_output=True, text=True).stdout
     assert "CREATE EXTERNAL TABLE raw.bureau_balance" in out and "`months_balance` STRING" in out
+
+
+def test_value_above_training_range_lands_in_top_bin():
+    rng = np.random.default_rng(1)
+    x = pd.Series(rng.integers(0, 3, 3000).astype(float))
+    y = pd.Series((rng.random(3000) < 0.05 + 0.05 * x).astype(int))
+    b = bin_numeric(x, y, "x")
+    top = [bb for bb in b.bins if bb.label != "MISSING"][-1]
+    assert b.transform_labels(pd.Series([7.0])).iloc[0] == top.label
+
+
+def test_deciles_put_riskiest_first():
+    from risklens.train import decile_table
+    rng = np.random.default_rng(2)
+    score = rng.normal(600, 50, 5000)
+    y = (rng.random(5000) < 1 / (1 + np.exp((score - 560) / 20))).astype(int)
+    t = decile_table(y, score)
+    assert t.bad_rate.iloc[0] > t.bad_rate.iloc[-1]
+    assert t.max_score.iloc[0] < t.min_score.iloc[-1]
+
+
+def test_rounded_percent_is_supported_and_small_integers_are_checked():
+    from risklens.evals.checks import numbers_with_decimals
+    (v, nd), = numbers_with_decimals("39%")
+    assert supported(v, [0.385], nd)
+    (v, nd), = numbers_with_decimals("PD of 3%")[-1:]
+    assert not supported(v, [0.385, 0.507], nd)
+    assert numbers_in("1,2,3") == [1.0, 2.0, 3.0]

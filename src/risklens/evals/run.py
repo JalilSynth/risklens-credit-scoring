@@ -90,26 +90,6 @@ def corrupt(answer: dict, facts: dict, rng: random.Random) -> tuple[dict, str]:
     return a, f"flipped direction of {f['feature']}"
 
 
-def perturb(cases: list[dict], variant: str, n: int, seed: int = 3) -> None:
-    """Judge sanity test: same answers, before and after injecting one error."""
-    src = {r["case_id"]: r for r in load_jsonl(RES / f"answers_{variant}.jsonl") if r["answer"]}
-    out = RES / "judge_perturbed.jsonl"
-    seen = done_ids(out)
-    facts = {c["case_id"]: c["facts"] for c in cases}
-    rng = random.Random(seed)
-    ids = sorted(src)[:n]
-    llm = judge_llm()
-    for cid in ids:
-        if cid in seen:
-            rng.random(); rng.random()
-            continue
-        bad, what = corrupt(src[cid]["answer"], facts[cid], rng)
-        j = judge(facts[cid], bad, llm)
-        with open(out, "a") as fh:
-            fh.write(json.dumps({"case_id": cid, "injected": what, **j}) + "\n")
-        print(cid, what, j["scores"], flush=True)
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("step", choices=["generate", "judge", "perturb"])

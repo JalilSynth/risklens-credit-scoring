@@ -131,7 +131,8 @@ def bin_numeric(x: pd.Series, y: pd.Series, name: str, max_bins: int = 20,
     # direction of the overall trend decides which monotonic shape we enforce
     if len(groups) > 1:
         r = np.array([rate(g) for g in groups])
-        direction = np.sign(np.corrcoef(np.arange(len(r)), r)[0, 1]) if r.std() > 0 else 1.0
+        c = np.corrcoef(np.arange(len(r)), r)[0, 1] if r.std() > 0 else 1.0
+        direction = 1.0 if (not np.isfinite(c) or c == 0) else float(np.sign(c))
     else:
         direction = 1.0
 
@@ -172,6 +173,11 @@ def bin_numeric(x: pd.Series, y: pd.Series, name: str, max_bins: int = 20,
             label = f"({_fmt(lower)}, {_fmt(upper)}]"
         bins.append(Bin(label=label, lower=lower, upper=upper, n=n, bads=b))
         lower = upper
+    # the top bin is open-ended, so values above the training maximum land in it
+    if bins and bins[-1].upper is not None:
+        last = bins[-1]
+        last.upper = None
+        last.label = "all" if last.lower is None else f"> {_fmt(last.lower)}"
     if miss.any():
         bins.append(Bin(label=MISSING, n=int(miss.sum()), bads=int(y[miss].sum())))
     return _finish(name, "numeric", bins, tot_g, tot_b)

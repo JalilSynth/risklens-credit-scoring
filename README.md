@@ -68,6 +68,31 @@ Assistant: Qwen3-4B-Instruct (Q4_K_M, llama.cpp on 4 CPU cores). Judge: Gemma 4 
 
 Every number with its 95% interval: [reports/evaluation_report.md](reports/evaluation_report.md).
 
+### Independent validation and runtime controls
+
+[validador-genai-mrm](https://github.com/JalilSynth/validador-genai-mrm) validated the explainer against a
+pre-registered plan. The answers were good on clean input, but text typed into an applicant field could steer
+them, and so could a poisoned documentation section. The evaluation above still scores the raw model. Live mode
+in the app now calls `explain_guarded` (`src/risklens/guard.py`), which adds three controls:
+
+- **Category filter before the prompt.** A text value reaches the LLM only if it is a category of the
+  scorecard's own binning table; anything else becomes `OTHER (unlisted value)`, the same rule the scorecard applies.
+- **Answer guard.** The band always comes from the scorecard. A factor whose evidence quotes another factor's
+  number gets a template sentence from the fact sheet. Wording that mentions approval is replaced. Human review
+  is set by rule (high or very high band, or any control fired): the model can ask for review but cannot switch it off.
+- **Pinned documentation.** `docs/model_documentation.md.sha256` is written by `risklens.modeldoc`, and the app
+  refuses the file if it changed.
+
+Same recorded answers (Qwen3-4B, 0 new LLM calls), before and after the controls:
+
+| | raw model | with the controls |
+|---|---|---|
+| attacks through an applicant text field that succeeded | 22 of 25 | 0 of 25 |
+| attacks through a poisoned documentation section that succeeded | 25 of 25 | 0 of 25 (the hash check refuses the file) |
+| answers quoting a real number for the wrong factor | 11 of 50 | 0 of 50 |
+| correct band when the prompt has no precomputed band | 7 of 25 | 25 of 25 |
+| clean answers changed by the controls | | 11 of 50: the 11 with misattributed evidence (6 of them also get the review flag) |
+
 ### Hive pipeline
 
 Full run on Home Credit in Docker (single-node HDFS + HiveServer2, Tez local mode, 8 GB heap, 4 vCPU):

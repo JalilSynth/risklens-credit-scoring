@@ -10,6 +10,7 @@ import pandas as pd
 
 from .data import ID
 from .facts import fact_sheet
+from .guard import doc_sections, known_categories, verify_doc
 from .modeldoc import chunks
 
 
@@ -27,7 +28,15 @@ class RiskLens:
 
     @cached_property
     def doc_chunks(self) -> list[dict]:
-        return chunks(self.doc.read_text())
+        return chunks(verify_doc(self.doc))  # refuses a documentation file that changed since it was pinned
+
+    @cached_property
+    def doc_sections(self) -> dict[str, str]:
+        return doc_sections(self.doc_chunks)
+
+    @cached_property
+    def categories(self) -> dict[str, set[str]]:
+        return known_categories(self.dir / "binning_tables.csv")
 
     def facts(self, applicant_id: int) -> dict:
         row = self.features.loc[applicant_id]

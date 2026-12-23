@@ -119,7 +119,9 @@ def main() -> None:
     md = build(Path(a.artifacts))
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(md)
-    print(f"wrote {a.out}: {len(chunks(md))} sections")
+    from .guard import write_pin
+    h = write_pin(a.out)  # the app refuses the file if it changes after this
+    print(f"wrote {a.out}: {len(chunks(md))} sections, sha256 {h[:12]} pinned")
 
 
 if __name__ == "__main__":

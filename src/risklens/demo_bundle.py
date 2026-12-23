@@ -30,6 +30,7 @@ def main() -> None:
     for f in COPY:
         shutil.copy(src / f, out / f)
     shutil.copy("docs/model_documentation.md", out / "model_documentation.md")
+    shutil.copy("docs/model_documentation.md.sha256", out / "model_documentation.md.sha256")
     keep = set()
     if Path(a.cases).exists():
         keep = {json.loads(x)["applicant_id"] for x in Path(a.cases).read_text().splitlines() if x.strip()}

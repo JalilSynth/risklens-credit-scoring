@@ -82,15 +82,16 @@ with tab_app:
     st.subheader("Explanation")
     live = st.toggle("Ask the LLM live (needs RISKLENS_LLM_URL)", value=False)
     if live:
-        from risklens.assistant import explain
+        from risklens.assistant import explain_guarded
         from risklens.llm import LLM
         from risklens.rag import Retriever
         with st.spinner("Generating..."):
             try:
-                res = explain(f, LLM(), Retriever(rl.doc_chunks))
+                res = explain_guarded(f, LLM(), Retriever(rl.doc_chunks),
+                                      categories=rl.categories, sections=rl.doc_sections)
                 st.session_state["live"] = res
             except Exception as e:  # noqa: BLE001
-                st.error(f"LLM not reachable: {e}")
+                st.error(f"Live answer failed: {e}")
         res = st.session_state.get("live")
     else:
         case = cases.get(int(aid))
@@ -103,6 +104,8 @@ with tab_app:
         st.write(a["explanation"])
         st.dataframe(pd.DataFrame(a["factors"]), hide_index=True, width="stretch")
         st.caption(f"Model `{res['model']}` · {res['seconds']} s · retrieved: {', '.join(res.get('context_titles', []))}")
+        if res.get("guard_issues"):
+            st.warning("Runtime controls changed this answer: " + "; ".join(res["guard_issues"]))
         if "checks" in res:
             ch = res["checks"]
             st.caption(f"Automatic checks: band correct {ch['band_correct']}, reason-code coverage "

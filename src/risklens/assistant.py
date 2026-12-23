@@ -71,3 +71,19 @@ def explain(facts: dict, llm: LLM, retriever: Retriever | None = None, k: int = 
     return {"answer": answer, "raw_text": raw["text"], "seconds": raw["seconds"], "usage": raw["usage"],
             "model": raw["model"], "context_titles": [c["title"] for c in context or []],
             "context_text": "\n".join(c["text"] for c in context or [])}
+
+
+def explain_guarded(facts: dict, llm: LLM, retriever: Retriever | None = None, *,
+                    categories: dict[str, set[str]] | None = None, sections: dict[str, str] | None = None,
+                    k: int = 4) -> dict:
+    """``explain`` with the runtime controls of guard.py. Use this for live answers;
+    the evaluation calls ``explain`` so that it measures the raw model."""
+    from .guard import guard_answer, sanitize_facts
+    safe, changed = sanitize_facts(facts, categories or {})
+    res = explain(safe, llm, retriever, k=k)
+    res["raw_answer"] = res["answer"]
+    if res["answer"]:
+        res["answer"], res["guard_issues"] = guard_answer(res["answer"], facts, sections, changed)
+    else:
+        res["guard_issues"] = ["no parsable answer"]
+    return res
